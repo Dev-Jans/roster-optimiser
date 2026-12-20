@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roster optimiser</title>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<style>
+:root{--navy:#0b1433;--ink:#141821;--mute:#5b6275;--line:#d9dce6;--bg:#f4f5f9;--acc:#f7e463;--red:#e8452c;--ok:#2f9e6b;--blue:#3b4fd8}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",-apple-system,system-ui,sans-serif}
+header{background:var(--navy);color:#fff;padding:14px 14px 12px}
+h1{margin:0;font-size:20px;line-height:1.1}
+h2{margin:0 0 8px;font-size:16px}
+#sub{color:#c8cde0;font-size:13px;margin-top:4px}
+button,select,input{font:inherit}
+button{min-height:36px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--ink);font-weight:600;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #4fc1c6;outline-offset:1px}
+button:disabled{opacity:.5;cursor:default}
+.go{background:var(--acc);border-color:var(--acc);color:#14161a;font-size:15px;min-height:40px;width:100%}
+section{padding:12px 14px;border-bottom:1px solid var(--line)}
+.opts{display:grid;gap:6px;margin-top:10px;font-size:13px}
+.opts label{display:flex;gap:6px;align-items:center}
+.opts select{min-height:30px;border-radius:6px;border:1px solid var(--line);padding:0 6px}
+#clock{font-size:13px;color:var(--mute);margin-top:6px;min-height:18px}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.kpi{background:#fff;padding:8px 10px}
+.kpi b{display:block;font-size:22px;line-height:1.1}
+.kpi span{font-size:12px;color:var(--mute)}
+.kpi.bad b{color:var(--red)}.kpi.good b{color:var(--ok)}
+#state{font-size:13px;margin-top:8px;color:var(--mute)}
+#state strong{color:var(--ink)}
+.iss{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.iss li{background:#fff;border:1px solid var(--line);border-left:4px solid var(--mute);border-radius:6px;padding:6px 8px;font-size:13px}
+.iss li.hold{border-left-color:var(--red)}.iss li.warn{border-left-color:#f0a020}.iss li.info{border-left-color:#4fc1c6}.iss li.input{border-left-color:var(--blue)}
+.iss small{display:block;color:var(--mute)}
+form{display:grid;gap:8px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px}
+form label{display:grid;gap:2px;font-size:12px;color:var(--mute)}
+form select,form input[type=text],form input[type=number]{min-height:32px;border-radius:6px;border:1px solid var(--line);padding:0 6px;font-size:14px;width:100%;background:#fff;color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;max-height:130px;overflow:auto}
+.chips label{display:flex;flex-direction:row;align-items:center;gap:4px;border:1px solid var(--line);border-radius:999px;padding:2px 8px;color:var(--ink);font-size:12px}
+.preview{font-size:13px;border-left:3px solid var(--acc);padding:4px 8px;background:var(--bg)}
+.rl{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.rl li{background:#fff;border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:6px;padding:6px 8px;font-size:13px}
+.rl li.must{border-left-color:var(--red)}.rl li.off{opacity:.55}.rl li.off .t{text-decoration:line-through}
+.rl .a{display:flex;gap:6px;margin-top:4px}.rl .a button{min-height:28px;font-size:12px;padding:0 10px}
+.rl .sure{background:var(--red);color:#fff;border-color:var(--red)}
+.badge{font-size:11px;font-weight:700;border-radius:3px;padding:0 5px;margin-right:4px;background:var(--line)}
+.badge.must{background:var(--red);color:#fff}.badge.prefer{background:#f0a020}.badge.level{background:var(--blue);color:#fff}
+.tk{display:grid;grid-template-columns:6.5em 1fr 2.2em;gap:3px 8px;align-items:center;font-size:12px}
+.tk .b{height:10px;border-radius:2px;background:var(--blue)}
+.tk .n{text-align:right}
+.muted{color:var(--mute);font-size:12px}
+details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Roster optimiser</h1>
+  <div id="sub">Starting…</div>
+</header>
+
+<section>
+  <button class="go" id="run" disabled>Optimise</button>
+  <div class="opts">
+    <label>Search time <select id="limit"><option value="30">30 s</option><option value="60" selected>1 min</option><option value="120">2 min</option><option value="300">5 min</option></select></label>
+    <label><input type="checkbox" id="keep" checked> Keep guests with their last guide where possible</label>
+    <label><input type="checkbox" id="wRoster" checked> Write the Optimised Roster sheet</label>
+    <label><input type="checkbox" id="wPhone" checked> Write the Phone view sheet</label>
+  </div>
+  <div id="clock" aria-live="polite"></div>
+</section>
+
+<section id="results" hidden>
+  <div class="kpis" id="kpis"></div>
+  <div id="state"></div>
+</section>
+
+<section id="issuesBox" hidden>
+  <h2>Issues to look at</h2>
+  <ul class="iss" id="issues"></ul>
+</section>
+
+<section>
+  <details id="rulesBox" open>
+    <summary id="rCount">Allocation rules</summary>
+    <p class="muted" style="margin:0 0 8px">Saved on the "Optimiser Rules" sheet, so they travel with the workbook. Must = never broken; Prefer = bent only if needed. Tauk ignores priority levels.</p>
+    <form id="addForm">
+      <label>Kind of rule
+        <select id="rType">
+          <option value="priority">Guide priority level</option>
+          <option value="neverLodge">Never send a guide to a lodge</option>
+          <option value="keepOff">Keep a guide off certain bookings</option>
+          <option value="only">Certain bookings only with chosen guides</option>
+          <option value="prefer">Prefer a guide for certain bookings</option>
+          <option value="maxDrives">Maximum drives in the month</option>
+          <option value="exclusive">Certain bookings always get their own vehicle</option>
+        </select>
+      </label>
+      <label id="fGuide">Guide <select id="rGuide"></select></label>
+      <label id="fLevel">Level <select id="rLevel"><option value="behind">Behind others</option><option value="last">Last resort</option><option value="preferred">Preferred</option></select></label>
+      <label id="fLodge">Lodge <select id="rLodge"><option value="1">Bush Lodge</option><option value="2">Earth Lodge</option><option value="3">Little Bush Camp</option><option value="4">Selati Camp</option></select></label>
+      <label id="fText">Booking name or notes contain <input type="text" id="rText" placeholder="e.g. Tauk, VIP" autocomplete="off"></label>
+      <div id="fGuides"><span class="muted">Guides allowed</span><div class="chips" id="rGuides"></div></div>
+      <label id="fN">Most drives <input type="number" id="rN" min="0" max="62" value="44"></label>
+      <label id="fStrength">Strength <select id="rStrength"><option value="must">Must</option><option value="prefer">Prefer</option></select></label>
+      <label>Note (optional) <input type="text" id="rNote" autocomplete="off"></label>
+      <div class="preview" id="rPreview"></div>
+      <button type="submit" id="rAdd">Add rule</button>
+    </form>
+    <ul class="rl" id="rList"></ul>
+  </details>
+</section>
+
+<section id="tkBox" hidden>
+  <h2>Tauk drives this year</h2>
+  <div class="tk" id="tauk"></div>
+</section>
+
+<script src="engine.js"></script>
+<script>
+{
+  const E = window.RosterEngine;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const RULES_SHEET = 'Optimiser Rules', ROSTER_SHEET = 'Optimised Roster', PHONE_SHEET = 'Phone view';
+  let input = null, rules = [], worker = null, timer = null, solving = false, R = null;
+
+  // ---------- reading the workbook ----------
+  async function readWorkbook() {
+    return Excel.run(async ctx => {
+      const names = ['Roster', 'Bookings', 'Guides', 'Leave', 'Settings', RULES_SHEET];
+      const sheets = names.map(n => ctx.workbook.worksheets.getItemOrNullObject(n));
+      sheets.forEach(s => s.load('isNullObject'));
+      await ctx.sync();
+      const ranges = {};
+      names.forEach((n, i) => {
+        if (sheets[i].isNullObject) return;
+        const r = n === 'Roster' ? sheets[i].getRange('A1:A3') : sheets[i].getUsedRangeOrNullObject(true);
+        r.load('values,rowIndex,columnIndex,isNullObject'); ranges[n] = r;
+      });
+      await ctx.sync();
+      const grids = {};
+      Object.keys(ranges).forEach(n => { const r = ranges[n]; if (!r.isNullObject) grids[n] = E.gridSheet(r.values, r.rowIndex, r.columnIndex); });
+      const ruleRows = ranges[RULES_SHEET] && !ranges[RULES_SHEET].isNullObject ? ranges[RULES_SHEET].values : null;
+      return { book: E.readBook(n => grids[n] || null), ruleRows };
+    });
+  }
+
+  async function refresh() {
+    try {
+      const { book, ruleRows } = await readWorkbook();
+      input = book;
+      rules = E.rulesFromRows(ruleRows);
+      const md = new Date(input.monthStart * 86400000);
+      $('sub').textContent = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][md.getUTCMonth()] + ' ' + md.getUTCFullYear() +
+        ' · ' + input.bookings.length + ' bookings · ' + input.guides.filter(g => g.guide).length + ' guides';
+      $('run').disabled = false;
+      fillGuideControls(); drawRules();
+      return true;
+    } catch (e) {
+      $('sub').textContent = e.message || String(e);
+      $('run').disabled = true;
+      return false;
+    }
+  }
+
+  // ---------- solving ----------
+  function getWorker() {
+    if (!worker) {
+      worker = new Worker('worker.js');
+      worker.onerror = e => fail('The solver stopped unexpectedly (' + (e.message || 'error') + ').');
+      worker.postMessage({ warmup: true });
+    }
+    return worker;
+  }
+  function stop() { solving = false; clearInterval(timer); $('run').textContent = 'Optimise'; }
+  function fail(msg) { stop(); if (worker) { worker.terminate(); worker = null; } $('clock').textContent = msg; }
+
+  async function optimise() {
+    if (solving) { if (worker) { worker.terminate(); worker = null; } stop(); $('clock').textContent = 'Stopped - nothing was changed in the workbook.'; return; }
+    $('clock').textContent = 'Reading the workbook…';
+    if (!(await refresh())) return;
+    const prev = $('keep').checked ? E.prevFromBookings(input) : null, rs = rules.map(r => Object.assign({}, r));
+    const limit = +$('limit').value, t0 = Date.now(); let step = 'Starting';
+    solving = true; $('run').textContent = 'Stop';
+    const tick = () => { $('clock').textContent = step + '… ' + Math.round((Date.now() - t0) / 1000) + ' s of up to ' + limit + ' s'; };
+    tick(); timer = setInterval(tick, 500);
+    const w = getWorker();
+    w.onmessage = async e => {
+      const d = e.data;
+      if (d.warm) return;
+      if (d.step) { step = d.step; tick(); return; }
+      if (!solving) return;
+      stop();
+      if (!d.ok) { fail(d.error); return; }
+      const P = E.prepare(input, prev, rs);
+      const status = d.status === 'Optimal' ? 'Best possible roster' : (/time/i.test(d.status) ? 'Good roster (search time ran out)' : 'Roster found');
+      R = E.interpret(P, d.chosen, { status, time: d.secs });
+      show();
+      $('clock').textContent = 'Writing to the workbook…';
+      try { await writeResults(R); $('clock').textContent = 'Done - written to the workbook. Save the file to keep it.'; }
+      catch (err) { $('clock').textContent = 'Could not write to the workbook: ' + (err.message || err); }
+    };
+    w.postMessage({ input, rules: rs, prev, limit });
+  }
+
+  function show() {
+    const s = R.summary, bad = E.verify(R);
+    $('results').hidden = false; $('issuesBox').hidden = false; $('tkBox').hidden = false;
+    const k = [['Allocated', s.allocated + ' / ' + s.units, s.hold ? '' : 'good'], ['On hold', s.hold, s.hold ? 'bad' : 'good'],
+      ['Requests met', s.reqMet + ' / ' + s.reqTotal, ''], ['Rule breaches', bad.length, bad.length ? 'bad' : 'good']];
+    $('kpis').innerHTML = k.map(([a, b, c]) => '<div class="kpi ' + c + '"><b>' + esc(b) + '</b><span>' + esc(a) + '</span></div>').join('');
+    $('state').innerHTML = '<strong>' + esc(R.solveInfo.status) + '</strong> in ' + R.solveInfo.time.toFixed(1) + ' s. ' + s.fillIns + ' Bush Lodge fill-ins at other lodges.';
+    const rank = { hold: 0, warn: 1, info: 2, input: 3 };
+    const list = R.issues.slice().sort((a, b) => rank[a.level] - rank[b.level]);
+    $('issues').innerHTML = list.length ? list.map(i => '<li class="' + i.level + '">' + esc(i.text) + (i.fix ? '<small>' + esc(i.fix) + '</small>' : '') + '</li>').join('') : '<li>Nothing to look at - every booking fits within the rules.</li>';
+    const bush = R.stats.filter(x => x.g.guide && x.g.home === 1).sort((a, b) => b.taukYTD - a.taukYTD), mx = Math.max(1, ...bush.map(x => x.taukYTD));
+    $('tauk').innerHTML = bush.map(x => '<span>' + esc(x.g.guide) + '</span><div><div class="b" style="width:' + (100 * x.taukYTD / mx) + '%"></div></div><span class="n">' + x.taukYTD + '</span>').join('');
+  }
+
+  // ---------- writing to the workbook ----------
+  const hex = argb => '#' + argb.slice(2);
+  async function writeResults(R) {
+    const col = E.optimisedColumn(R);
+    await Excel.run(async ctx => {
+      // 1. Optimised guide(s) column on Bookings
+      const bk = ctx.workbook.worksheets.getItem('Bookings');
+      const hr = input.layout.bookingsHeaderRow;
+      let oc = input.layout.optimisedCol;
+      if (!oc) {
+        const used = bk.getUsedRange(true); used.load('columnIndex,columnCount'); await ctx.sync();
+        oc = used.columnIndex + used.columnCount + 1;
+        const h = bk.getRangeByIndexes(hr - 1, oc - 1, 1, 1);
+        h.values = [['Optimised guide(s)']]; h.format.font.bold = true; h.format.columnWidth = 150;
+        input.layout.optimisedCol = oc;
+      }
+      const rows = input.bookings.map(b => b.row), last = Math.max(hr + 1, ...rows);
+      const cur = bk.getRangeByIndexes(hr, oc - 1, last - hr, 1); cur.load('values'); await ctx.sync();
+      const vals = cur.values.map(r => [r[0]]);
+      input.bookings.forEach((b, i) => { if (col[i] !== null) vals[b.row - hr - 1] = [col[i]]; });
+      cur.values = vals;
+      await ctx.sync();
+    });
+    if ($('wRoster').checked) await writeRosterSheet(R);
+    if ($('wPhone').checked) await writePhoneSheet(R);
+  }
+
+  async function freshSheet(ctx, name, position) {
+    const old = ctx.workbook.worksheets.getItemOrNullObject(name); old.load('isNullObject'); await ctx.sync();
+    if (!old.isNullObject) { old.delete(); await ctx.sync(); }
+    const ws = ctx.workbook.worksheets.add(name);
+    try { ws.position = position; } catch (e) {}
+    return ws;
+  }
+
+  async function writeRosterSheet(R) {
+    const P = R.P, L = E.layout(R), NC = P.NS + 1;
+    await Excel.run(async ctx => {
+      const ws = await freshSheet(ctx, ROSTER_SHEET, 1);
+      const m = [], fills = [], blockTops = [];
+      const r1 = [L.title], r2 = [''], r3 = [''];
+      L.header.forEach(d => { r1.push(d.day, d.date); r2.push('AM', 'PM'); r3.push('', ''); });
+      m.push(r1, r2, r3); fills.push(null, null, null);
+      L.blocks.forEach(B => {
+        const v = B.hold ? 0 : B.g.v; blockTops.push(m.length);
+        for (let i = 0; i < B.rows; i++) {
+          const notes = !B.hold && i === B.rows - 1;
+          const row = [B.hold ? (i === 0 ? 'On Hold' : '') : (i === 0 ? B.g.guide : i === 1 ? B.g.tracker : notes ? B.g.vehicle : '') || ''];
+          const fr = [B.hold ? '' : E.LODGE_RGB[B.g.home - 1]];
+          for (let t = 1; t <= P.NS; t++) { row.push(notes ? '' : L.cell(v, i + 1, t)); fr.push(B.hold ? L.colour(0, i + 1, t) : L.colour(v, 1, t)); }
+          m.push(row); fills.push(fr);
+        }
+      });
+      const all = ws.getRangeByIndexes(0, 0, m.length, NC);
+      all.values = m;
+      all.format.font.name = 'Calibri'; all.format.font.size = 11; all.format.font.bold = true;
+      all.format.columnWidth = 110; all.format.rowHeight = 16;
+      ws.getRangeByIndexes(0, 0, 3, NC).format.horizontalAlignment = 'Center';
+      ws.getRangeByIndexes(0, 0, m.length, 1).format.horizontalAlignment = 'Center';
+      ws.getRangeByIndexes(0, 0, m.length, 1).format.columnWidth = 90;
+      const edge = (rng, side) => { const b = rng.format.borders.getItem(side); b.style = 'Continuous'; b.weight = 'Medium'; b.color = '#000000'; };
+      edge(ws.getRangeByIndexes(2, 0, 1, NC), 'EdgeBottom');
+      for (let d = 0; d < P.days; d++) edge(ws.getRangeByIndexes(0, 1 + 2 * d, m.length, 1), 'EdgeLeft');
+      edge(ws.getRangeByIndexes(0, 0, m.length, 1), 'EdgeRight');
+      blockTops.forEach(r => edge(ws.getRangeByIndexes(r, 0, 1, NC), 'EdgeTop'));
+      edge(ws.getRangeByIndexes(m.length - 1, 0, 1, NC), 'EdgeBottom');
+      await ctx.sync();
+      // fills, in runs of the same colour
+      let ops = 0;
+      for (let r = 0; r < fills.length; r++) {
+        const fr = fills[r]; if (!fr) continue;
+        let c = 0;
+        while (c < fr.length) {
+          const col = fr[c]; let e = c; while (e + 1 < fr.length && fr[e + 1] === col) e++;
+          if (col) { const rg = ws.getRangeByIndexes(r, c, 1, e - c + 1); rg.format.fill.color = hex(col); if (col === 'FF757171') rg.format.font.color = '#FFFFFF'; ops++; }
+          c = e + 1;
+        }
+        if (ops > 400) { await ctx.sync(); ops = 0; }
+      }
+      ws.freezePanes.freezeAt(ws.getRange('A1:A3'));
+      ws.activate();
+      await ctx.sync();
+    });
+  }
+
+  async function writePhoneSheet(R) {
+    const rows = E.phoneRows(R);
+    await Excel.run(async ctx => {
+      const ws = await freshSheet(ctx, PHONE_SHEET, 2);
+      const m = [['Date', 'Drive', 'Guide', 'Guests', 'Pax', 'Lodge', 'Vehicle', 'Tracker']].concat(rows.map(x =>
+        [x.date, x.drive, x.guide, x.guests, x.pax, x.special ? 'Training / special' : (E.LODGES[x.lodge - 1] || ''), x.vehicle || '', x.tracker || '']));
+      const all = ws.getRangeByIndexes(0, 0, m.length, 8);
+      all.values = m;
+      all.format.font.name = 'Calibri'; all.format.font.size = 12;
+      const head = ws.getRangeByIndexes(0, 0, 1, 8);
+      head.format.font.bold = true; head.format.font.color = '#FFFFFF'; head.format.fill.color = '#0B1433';
+      const body = ws.getRangeByIndexes(1, 0, Math.max(1, m.length - 1), 8);
+      const rule = (formula, color, white) => { const cf = body.conditionalFormats.add(Excel.ConditionalFormatType.custom); cf.custom.rule.formula = formula; cf.custom.format.fill.color = color; if (white) cf.custom.format.font.color = '#FFFFFF'; };
+      E.LODGES.forEach((n, i) => rule('=$F2="' + n + '"', hex(E.LODGE_RGB[i])));
+      rule('=$F2="Training / special"', '#FF0000', true);
+      rule('=$C2="ON HOLD"', '#FFC7CE');
+      ws.getRangeByIndexes(0, 0, 1, 3).format.columnWidth = 70;
+      ws.getRangeByIndexes(0, 0, 1, 1).format.columnWidth = 80;
+      ws.getRangeByIndexes(0, 3, 1, 1).format.columnWidth = 220;
+      ws.getRangeByIndexes(0, 4, 1, 1).format.columnWidth = 36;
+      ws.getRangeByIndexes(0, 5, 1, 3).format.columnWidth = 100;
+      ws.freezePanes.freezeRows(1);
+      ws.autoFilter.apply(all);
+      await ctx.sync();
+    });
+  }
+
+  // ---------- rules (kept on the "Optimiser Rules" sheet) ----------
+  async function saveRules() {
+    await Excel.run(async ctx => {
+      let ws = ctx.workbook.worksheets.getItemOrNullObject(RULES_SHEET); ws.load('isNullObject'); await ctx.sync();
+      if (ws.isNullObject) ws = ctx.workbook.worksheets.add(RULES_SHEET);
+      ws.getRange().clear('Contents');
+      const rows = E.rulesToRows(rules);
+      ws.getRangeByIndexes(0, 0, rows.length, rows[0].length).values = rows;
+      const head = ws.getRangeByIndexes(0, 0, 1, rows[0].length); head.format.font.bold = true; head.format.fill.color = '#0B1433'; head.format.font.color = '#FFFFFF';
+      ws.getRangeByIndexes(0, 1, 1, 1).format.columnWidth = 380;
+      await ctx.sync();
+    });
+  }
+  async function changeRules(fn) {
+    fn(); drawRules(); formChanged();
+    try { await saveRules(); } catch (e) { $('clock').textContent = 'Rules could not be saved to the workbook: ' + (e.message || e); }
+  }
+
+  const FIELDS = { priority: ['fGuide', 'fLevel'], neverLodge: ['fGuide', 'fLodge', 'fStrength'], keepOff: ['fGuide', 'fText', 'fStrength'],
+    only: ['fText', 'fGuides', 'fStrength'], prefer: ['fGuide', 'fText'], maxDrives: ['fGuide', 'fN', 'fStrength'], exclusive: ['fText'] };
+  function fillGuideControls() {
+    const names = input ? input.guides.filter(g => g.guide).map(g => g.guide) : [];
+    const cur = $('rGuide').value;
+    $('rGuide').innerHTML = ($('rType').value === 'maxDrives' ? '<option value="*">Every guide</option>' : '') + names.map(n => '<option>' + esc(n) + '</option>').join('');
+    if ([...$('rGuide').options].some(o => o.value === cur)) $('rGuide').value = cur;
+    const ticked = new Set([...document.querySelectorAll('#rGuides input:checked')].map(i => i.value));
+    $('rGuides').innerHTML = names.map(n => '<label><input type="checkbox" value="' + esc(n) + '"' + (ticked.has(n) ? ' checked' : '') + '>' + esc(n) + '</label>').join('');
+    formChanged();
+  }
+  function draft() {
+    const t = $('rType').value, r = { type: t, on: true };
+    if (FIELDS[t].includes('fGuide')) r.guide = $('rGuide').value;
+    if (t === 'priority') r.level = $('rLevel').value;
+    if (t === 'neverLodge') r.lodge = +$('rLodge').value;
+    if (FIELDS[t].includes('fText')) r.text = $('rText').value.trim();
+    if (t === 'only') r.guides = [...document.querySelectorAll('#rGuides input:checked')].map(i => i.value);
+    if (t === 'maxDrives') r.n = +$('rN').value;
+    if (FIELDS[t].includes('fStrength')) r.strength = $('rStrength').value;
+    const note = $('rNote').value.trim(); if (note) r.note = note;
+    return r;
+  }
+  function problem(r) {
+    if (!input) return 'Open the roster workbook first.';
+    if (FIELDS[r.type].includes('fText') && !r.text) return 'Type the word to look for in booking names or notes.';
+    if (r.type === 'only' && !r.guides.length) return 'Tick at least one guide.';
+    if (FIELDS[r.type].includes('fGuide') && !r.guide) return 'Choose a guide.';
+    if (r.type === 'priority' && rules.some(x => x.type === 'priority' && x.guide === r.guide && x.on !== false)) return r.guide + ' already has an active priority level.';
+    return '';
+  }
+  function formChanged() {
+    const t = $('rType').value;
+    ['fGuide', 'fLevel', 'fLodge', 'fText', 'fGuides', 'fN', 'fStrength'].forEach(f => $(f).hidden = !FIELDS[t].includes(f));
+    const r = draft(), p = problem(r);
+    $('rPreview').textContent = p || E.describe(r) + (r.strength ? ' (' + r.strength + ')' : '') + '.';
+    $('rAdd').disabled = !!p;
+  }
+  function drawRules() {
+    const n = rules.filter(r => r.on !== false).length;
+    $('rCount').textContent = 'Allocation rules (' + n + ' active' + (rules.length > n ? ', ' + (rules.length - n) + ' muted' : '') + ')';
+    const kind = r => r.type === 'priority' ? '<span class="badge level">Priority</span>' : r.strength ? '<span class="badge ' + r.strength + '">' + (r.strength === 'must' ? 'Must' : 'Prefer') + '</span>' : '<span class="badge">Preference</span>';
+    $('rList').innerHTML = rules.map(r => '<li data-id="' + esc(r.id) + '" class="' + (r.on === false ? 'off' : r.strength === 'must' ? 'must' : '') + '"><span class="t">' + kind(r) + esc(E.describe(r)) + '</span>' +
+      (r.note ? '<small class="muted" style="display:block">' + esc(r.note) + '</small>' : '') +
+      '<div class="a"><button type="button" class="mute">' + (r.on === false ? 'Unmute' : 'Mute') + '</button><button type="button" class="del">Delete</button></div></li>').join('');
+  }
+  $('rType').addEventListener('change', fillGuideControls);
+  $('addForm').addEventListener('input', formChanged);
+  $('addForm').addEventListener('change', formChanged);
+  $('addForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const r = draft(); if (problem(r)) return;
+    r.id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    changeRules(() => rules.push(r));
+    $('rText').value = ''; $('rNote').value = ''; $('rStrength').value = 'must'; document.querySelectorAll('#rGuides input').forEach(i => i.checked = false);
+  });
+  $('rList').addEventListener('click', e => {
+    const li = e.target.closest('li[data-id]'); if (!li) return;
+    const r = rules.find(x => x.id === li.dataset.id); if (!r) return;
+    if (e.target.classList.contains('mute')) changeRules(() => { r.on = r.on === false; });
+    if (e.target.classList.contains('del')) {
+      const b = e.target;
+      if (b.classList.contains('sure')) { changeRules(() => { rules = rules.filter(x => x !== r); }); return; }
+      b.classList.add('sure'); b.textContent = 'Confirm delete';
+      setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.textContent = 'Delete'; } }, 4000);
+    }
+  });
+  $('run').addEventListener('click', optimise);
+
+  Office.onReady(info => {
+    if (info.host !== Office.HostType.Excel) { $('sub').textContent = 'Open this add-in from Excel.'; return; }
+    if (!Office.context.requirements.isSetSupported('ExcelApi', '1.9')) { $('sub').textContent = 'This version of Excel is too old for the add-in - update Microsoft 365.'; return; }
+    refresh();
+    setTimeout(getWorker, 300);
+  });
+}
+</script>
+</body>
+</html>

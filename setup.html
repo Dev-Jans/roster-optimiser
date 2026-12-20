@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roster optimiser - install in Excel</title>
+<style>
+body{margin:0;background:#f4f5f9;color:#141821;font:16px/1.55 -apple-system,"Segoe UI",system-ui,sans-serif}
+header{background:#0b1433;color:#fff;padding:28px 20px}
+header h1{margin:0;font-size:34px;line-height:1.1}
+header p{margin:8px 0 0;color:#c8cde0}
+main{max-width:760px;margin:0 auto;padding:24px 20px 60px}
+h2{font-size:22px;margin:28px 0 8px}
+ol li{margin-bottom:8px}
+code{background:#e6e8f0;padding:1px 6px;border-radius:4px;font-size:14px;word-break:break-all}
+button{min-height:48px;padding:0 24px;border-radius:10px;border:0;background:#f7e463;color:#14161a;font:700 17px/1 inherit;cursor:pointer}
+.box{background:#fff;border:1px solid #d9dce6;border-radius:12px;padding:16px 18px}
+.small{color:#5b6275;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Roster optimiser for Excel</h1>
+  <p>Install it once and it opens as a panel inside Excel, beside your roster workbook.</p>
+</header>
+<main>
+  <div class="box">
+    <h2 style="margin-top:0">1. Download your install file</h2>
+    <p>This file tells Excel where the add-in lives (<code id="base"></code>).</p>
+    <button id="get">Download manifest.xml</button>
+    <p class="small" id="msg"></p>
+  </div>
+
+  <h2>2. Install it in Excel on a Mac</h2>
+  <ol>
+    <li>Quit Excel.</li>
+    <li>In Finder choose <b>Go → Go to Folder…</b> and paste:<br><code>~/Library/Containers/com.microsoft.Excel/Data/Documents/wef</code><br>
+        If it says the folder does not exist, go to <code>~/Library/Containers/com.microsoft.Excel/Data/Documents</code> instead and create a new folder there named <code>wef</code>.</li>
+    <li>Move the downloaded <code>manifest.xml</code> into that <code>wef</code> folder.</li>
+    <li>Open Excel and your roster workbook. On the <b>Home</b> tab choose <b>Add-ins</b> (or <b>Insert → My Add-ins</b>) and pick <b>Roster optimiser</b>. From then on it has its own <b>Roster optimiser</b> button on the Home tab.</li>
+  </ol>
+  <p class="small">If your Excel shows <b>Upload My Add-in</b> under Add-ins → My Add-ins, you can choose the manifest file there instead.</p>
+
+  <h2>3. Use it</h2>
+  <ol>
+    <li>Open the roster workbook and click <b>Roster optimiser</b> on the Home tab.</li>
+    <li>Press <b>Optimise</b>. It reads Bookings, Guides, Leave and Settings straight from the workbook.</li>
+    <li>It writes each booking's guide into <b>Optimised guide(s)</b> on the Bookings sheet (the workbook's Roster follows it), and builds the <b>Optimised Roster</b> and <b>Phone view</b> sheets. Save the file to keep the result.</li>
+  </ol>
+  <p class="small">Your roster data never leaves your computer: the add-in runs inside Excel and only its program files come from this website.</p>
+</main>
+<script>
+{
+  const base = location.href.replace(/[^/]*$/, '');
+  const origin = location.origin;
+  document.getElementById('base').textContent = base;
+  const GUID = '40011c9e-cb49-42b9-9604-6a5aaf020032';
+  const x = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const manifest = `<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0" xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="TaskPaneApp">
+  <Id>${GUID}</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>Roster optimiser</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="Roster optimiser"/>
+  <Description DefaultValue="Allocates guest bookings to guides and vehicles and builds the driver roster."/>
+  <IconUrl DefaultValue="${x(base)}icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="${x(base)}icon-64.png"/>
+  <SupportUrl DefaultValue="${x(base)}setup.html"/>
+  <AppDomains>
+    <AppDomain>${x(origin)}</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Workbook"/>
+  </Hosts>
+  <Requirements>
+    <Sets DefaultMinVersion="1.1">
+      <Set Name="ExcelApi" MinVersion="1.9"/>
+    </Sets>
+  </Requirements>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="${x(base)}taskpane.html"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Workbook">
+        <DesktopFormFactor>
+          <GetStarted>
+            <Title resid="GetStarted.Title"/>
+            <Description resid="GetStarted.Description"/>
+            <LearnMoreUrl resid="GetStarted.LearnMoreUrl"/>
+          </GetStarted>
+          <FunctionFile resid="Commands.Url"/>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="RosterOptimiser.Group">
+                <Label resid="Group.Label"/>
+                <Icon>
+                  <bt:Image size="16" resid="Icon.16"/>
+                  <bt:Image size="32" resid="Icon.32"/>
+                  <bt:Image size="80" resid="Icon.80"/>
+                </Icon>
+                <Control xsi:type="Button" id="RosterOptimiser.Open">
+                  <Label resid="Button.Label"/>
+                  <Supertip>
+                    <Title resid="Button.Label"/>
+                    <Description resid="Button.Tooltip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16"/>
+                    <bt:Image size="32" resid="Icon.32"/>
+                    <bt:Image size="80" resid="Icon.80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>RosterOptimiserPane</TaskpaneId>
+                    <SourceLocation resid="Taskpane.Url"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Icon.16" DefaultValue="${x(base)}icon-16.png"/>
+        <bt:Image id="Icon.32" DefaultValue="${x(base)}icon-32.png"/>
+        <bt:Image id="Icon.80" DefaultValue="${x(base)}icon-80.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="Commands.Url" DefaultValue="${x(base)}commands.html"/>
+        <bt:Url id="Taskpane.Url" DefaultValue="${x(base)}taskpane.html"/>
+        <bt:Url id="GetStarted.LearnMoreUrl" DefaultValue="${x(base)}setup.html"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="GetStarted.Title" DefaultValue="Roster optimiser is ready"/>
+        <bt:String id="Group.Label" DefaultValue="Roster"/>
+        <bt:String id="Button.Label" DefaultValue="Roster optimiser"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="GetStarted.Description" DefaultValue="Click Roster optimiser on the Home tab to allocate bookings to guides."/>
+        <bt:String id="Button.Tooltip" DefaultValue="Open the roster optimiser panel."/>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>
+`;
+  const msg = document.getElementById('msg');
+  if (location.protocol !== 'https:') msg.textContent = 'Note: Excel needs the add-in on an https:// address. Open this page from your GitHub Pages address.';
+  document.getElementById('get').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([manifest], { type: 'application/xml' }));
+    a.download = 'manifest.xml';
+    document.body.appendChild(a); a.click(); a.remove();
+    msg.textContent = 'Downloaded manifest.xml - now follow step 2.';
+  });
+  window.__manifest = manifest;
+}
+</script>
+</body>
+</html>

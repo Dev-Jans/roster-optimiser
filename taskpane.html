@@ -48,9 +48,6 @@ form select,form input[type=text],form input[type=number]{min-height:32px;border
 .rl .sure{background:var(--red);color:#fff;border-color:var(--red)}
 .badge{font-size:11px;font-weight:700;border-radius:3px;padding:0 5px;margin-right:4px;background:var(--line)}
 .badge.must{background:var(--red);color:#fff}.badge.prefer{background:#f0a020}.badge.level{background:var(--blue);color:#fff}
-.tk{display:grid;grid-template-columns:6.5em 1fr 2.2em;gap:3px 8px;align-items:center;font-size:12px}
-.tk .b{height:10px;border-radius:2px;background:var(--blue)}
-.tk .n{text-align:right}
 .muted{color:var(--mute);font-size:12px}
 details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
 </style>
@@ -111,11 +108,6 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
     </form>
     <ul class="rl" id="rList"></ul>
   </details>
-</section>
-
-<section id="tkBox" hidden>
-  <h2>Tauk drives this year</h2>
-  <div class="tk" id="tauk"></div>
 </section>
 
 <script src="engine.js"></script>
@@ -208,7 +200,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
 
   function show() {
     const s = R.summary, bad = E.verify(R);
-    $('results').hidden = false; $('issuesBox').hidden = false; $('tkBox').hidden = false;
+    $('results').hidden = false; $('issuesBox').hidden = false;
     const k = [['Allocated', s.allocated + ' / ' + s.units, s.hold ? '' : 'good'], ['On hold', s.hold, s.hold ? 'bad' : 'good'],
       ['Requests met', s.reqMet + ' / ' + s.reqTotal, ''], ['Rule breaches', bad.length, bad.length ? 'bad' : 'good']];
     $('kpis').innerHTML = k.map(([a, b, c]) => '<div class="kpi ' + c + '"><b>' + esc(b) + '</b><span>' + esc(a) + '</span></div>').join('');
@@ -216,8 +208,6 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
     const rank = { hold: 0, warn: 1, info: 2, input: 3 };
     const list = R.issues.slice().sort((a, b) => rank[a.level] - rank[b.level]);
     $('issues').innerHTML = list.length ? list.map(i => '<li class="' + i.level + '">' + esc(i.text) + (i.fix ? '<small>' + esc(i.fix) + '</small>' : '') + '</li>').join('') : '<li>Nothing to look at - every booking fits within the rules.</li>';
-    const bush = R.stats.filter(x => x.g.guide && x.g.home === 1).sort((a, b) => b.taukYTD - a.taukYTD), mx = Math.max(1, ...bush.map(x => x.taukYTD));
-    $('tauk').innerHTML = bush.map(x => '<span>' + esc(x.g.guide) + '</span><div><div class="b" style="width:' + (100 * x.taukYTD / mx) + '%"></div></div><span class="n">' + x.taukYTD + '</span>').join('');
   }
 
   // ---------- writing to the workbook ----------

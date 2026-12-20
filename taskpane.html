@@ -38,8 +38,9 @@ section{padding:12px 14px;border-bottom:1px solid var(--line)}
 form{display:grid;gap:8px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px}
 form label{display:grid;gap:2px;font-size:12px;color:var(--mute)}
 form select,form input[type=text],form input[type=number]{min-height:32px;border-radius:6px;border:1px solid var(--line);padding:0 6px;font-size:14px;width:100%;background:#fff;color:var(--ink)}
-.chips{display:flex;flex-wrap:wrap;gap:4px;max-height:130px;overflow:auto}
+.chips{display:flex;flex-wrap:wrap;gap:4px;max-height:200px;overflow:auto}
 .chips label{display:flex;flex-direction:row;align-items:center;gap:4px;border:1px solid var(--line);border-radius:999px;padding:2px 8px;color:var(--ink);font-size:12px}
+.all{display:flex!important;flex-direction:row!important;align-items:center;gap:6px;font-weight:700;color:var(--ink)!important;font-size:13px!important;margin:4px 0}
 .preview{font-size:13px;border-left:3px solid var(--acc);padding:4px 8px;background:var(--bg)}
 .rl{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
 .rl li{background:#fff;border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:6px;padding:6px 8px;font-size:13px}
@@ -95,11 +96,12 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
           <option value="exclusive">Certain bookings always get their own vehicle</option>
         </select>
       </label>
-      <label id="fGuide">Guide <select id="rGuide"></select></label>
       <label id="fLevel">Level <select id="rLevel"><option value="behind">Behind others</option><option value="last">Last resort</option><option value="preferred">Preferred</option></select></label>
       <label id="fLodge">Lodge <select id="rLodge"><option value="1">Bush Lodge</option><option value="2">Earth Lodge</option><option value="3">Little Bush Camp</option><option value="4">Selati Camp</option></select></label>
       <label id="fText">Booking name or notes contain <input type="text" id="rText" placeholder="e.g. Tauk, VIP" autocomplete="off"></label>
-      <div id="fGuides"><span class="muted">Guides allowed</span><div class="chips" id="rGuides"></div></div>
+      <div id="fGuides"><span class="muted" id="gLabel">Guides</span>
+        <label class="all"><input type="checkbox" id="gAll"> All</label>
+        <div class="chips" id="rGuides"></div></div>
       <label id="fN">Most drives <input type="number" id="rN" min="0" max="62" value="44"></label>
       <label id="fStrength">Strength <select id="rStrength"><option value="must">Must</option><option value="prefer">Prefer</option></select></label>
       <label>Note (optional) <input type="text" id="rNote" autocomplete="off"></label>
@@ -340,24 +342,24 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
     try { await saveRules(); } catch (e) { $('clock').textContent = 'Rules could not be saved to the workbook: ' + (e.message || e); }
   }
 
-  const FIELDS = { priority: ['fGuide', 'fLevel'], neverLodge: ['fGuide', 'fLodge', 'fStrength'], keepOff: ['fGuide', 'fText', 'fStrength'],
-    only: ['fText', 'fGuides', 'fStrength'], prefer: ['fGuide', 'fText'], maxDrives: ['fGuide', 'fN', 'fStrength'], exclusive: ['fText'] };
+  const FIELDS = { priority: ['fGuides', 'fLevel'], neverLodge: ['fGuides', 'fLodge', 'fStrength'], keepOff: ['fGuides', 'fText', 'fStrength'],
+    only: ['fText', 'fGuides', 'fStrength'], prefer: ['fGuides', 'fText'], maxDrives: ['fGuides', 'fN', 'fStrength'], exclusive: ['fText'] };
+  const guideBoxes = () => [...document.querySelectorAll('#rGuides input')];
+  const ticked = () => guideBoxes().filter(i => i.checked).map(i => i.value);
+  function syncAll() { const b = guideBoxes(); $('gAll').checked = b.length > 0 && b.every(i => i.checked); }
   function fillGuideControls() {
     const names = input ? input.guides.filter(g => g.guide).map(g => g.guide) : [];
-    const cur = $('rGuide').value;
-    $('rGuide').innerHTML = ($('rType').value === 'maxDrives' ? '<option value="*">Every guide</option>' : '') + names.map(n => '<option>' + esc(n) + '</option>').join('');
-    if ([...$('rGuide').options].some(o => o.value === cur)) $('rGuide').value = cur;
-    const ticked = new Set([...document.querySelectorAll('#rGuides input:checked')].map(i => i.value));
-    $('rGuides').innerHTML = names.map(n => '<label><input type="checkbox" value="' + esc(n) + '"' + (ticked.has(n) ? ' checked' : '') + '>' + esc(n) + '</label>').join('');
-    formChanged();
+    const keep = new Set(ticked());
+    $('rGuides').innerHTML = names.map(n => '<label><input type="checkbox" value="' + esc(n) + '"' + (keep.has(n) ? ' checked' : '') + '>' + esc(n) + '</label>').join('');
+    $('gLabel').textContent = $('rType').value === 'only' ? 'Guides allowed' : 'Guides';
+    syncAll(); formChanged();
   }
   function draft() {
     const t = $('rType').value, r = { type: t, on: true };
-    if (FIELDS[t].includes('fGuide')) r.guide = $('rGuide').value;
+    if (FIELDS[t].includes('fGuides')) { if ($('gAll').checked) r.guide = '*'; else r.guides = ticked(); }
     if (t === 'priority') r.level = $('rLevel').value;
     if (t === 'neverLodge') r.lodge = +$('rLodge').value;
     if (FIELDS[t].includes('fText')) r.text = $('rText').value.trim();
-    if (t === 'only') r.guides = [...document.querySelectorAll('#rGuides input:checked')].map(i => i.value);
     if (t === 'maxDrives') r.n = +$('rN').value;
     if (FIELDS[t].includes('fStrength')) r.strength = $('rStrength').value;
     const note = $('rNote').value.trim(); if (note) r.note = note;
@@ -366,14 +368,17 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   function problem(r) {
     if (!input) return 'Open the roster workbook first.';
     if (FIELDS[r.type].includes('fText') && !r.text) return 'Type the word to look for in booking names or notes.';
-    if (r.type === 'only' && !r.guides.length) return 'Tick at least one guide.';
-    if (FIELDS[r.type].includes('fGuide') && !r.guide) return 'Choose a guide.';
-    if (r.type === 'priority' && rules.some(x => x.type === 'priority' && x.guide === r.guide && x.on !== false)) return r.guide + ' already has an active priority level.';
+    if (FIELDS[r.type].includes('fGuides') && r.guide !== '*' && !(r.guides || []).length) return 'Tick at least one guide (or All).';
+    if (r.type === 'priority') {
+      const mine = E.ruleGuides(r), clash = new Set();
+      rules.filter(x => x.type === 'priority' && x.on !== false).forEach(x => E.ruleGuides(x).forEach(n => { if (n === '*' || mine[0] === '*' || mine.includes(n)) clash.add(n === '*' ? 'every guide' : n); }));
+      if (clash.size) return 'Already has an active priority level: ' + [...clash].join(', ') + '. Mute or delete that rule first.';
+    }
     return '';
   }
   function formChanged() {
     const t = $('rType').value;
-    ['fGuide', 'fLevel', 'fLodge', 'fText', 'fGuides', 'fN', 'fStrength'].forEach(f => $(f).hidden = !FIELDS[t].includes(f));
+    ['fLevel', 'fLodge', 'fText', 'fGuides', 'fN', 'fStrength'].forEach(f => $(f).hidden = !FIELDS[t].includes(f));
     const r = draft(), p = problem(r);
     $('rPreview').textContent = p || E.describe(r) + (r.strength ? ' (' + r.strength + ')' : '') + '.';
     $('rAdd').disabled = !!p;
@@ -387,6 +392,8 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
       '<div class="a"><button type="button" class="mute">' + (r.on === false ? 'Unmute' : 'Mute') + '</button><button type="button" class="del">Delete</button></div></li>').join('');
   }
   $('rType').addEventListener('change', fillGuideControls);
+  $('gAll').addEventListener('change', () => { guideBoxes().forEach(i => i.checked = $('gAll').checked); formChanged(); });
+  $('rGuides').addEventListener('change', () => { syncAll(); formChanged(); });
   $('addForm').addEventListener('input', formChanged);
   $('addForm').addEventListener('change', formChanged);
   $('addForm').addEventListener('submit', e => {
@@ -394,7 +401,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
     const r = draft(); if (problem(r)) return;
     r.id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     changeRules(() => rules.push(r));
-    $('rText').value = ''; $('rNote').value = ''; $('rStrength').value = 'must'; document.querySelectorAll('#rGuides input').forEach(i => i.checked = false);
+    $('rText').value = ''; $('rNote').value = ''; $('rStrength').value = 'must'; guideBoxes().forEach(i => i.checked = false); $('gAll').checked = false; formChanged();
   });
   $('rList').addEventListener('click', e => {
     const li = e.target.closest('li[data-id]'); if (!li) return;

@@ -196,14 +196,15 @@
     // allocation rules (muted ones are skipped)
     const allRules = (rulesIn || []).map((r, i) => Object.assign({ i }, r));
     allRules.forEach(r => {
-      r.vs = r.type === 'only' ? new Set((r.guides || []).map(gv).filter(Boolean)) : (r.guide === '*' || !r.guide ? null : new Set([gv(r.guide)].filter(Boolean)));
+      // a rule can name one guide (guide), several (guides) or everyone (guide '*')
+      r.vs = r.guide === '*' ? null : (r.guides && r.guides.length) ? new Set(r.guides.map(gv).filter(Boolean)) : (r.guide ? new Set([gv(r.guide)].filter(Boolean)) : null);
       r.missing = !!r.vs && r.vs.size === 0; r.txt = (r.text || '').toLowerCase().trim();
     });
     const live = allRules.filter(r => r.on !== false && !r.missing);
     const hits = (r, v) => !r.vs || r.vs.has(v);
     const matches = (r, b) => !!r.txt && (b.name + ' ' + (b.notes || '')).toLowerCase().includes(r.txt);
     const blocks = (r, u, v) => (r.type === 'neverLodge' && hits(r, v) && u.lodge === +r.lodge) || (r.type === 'keepOff' && hits(r, v) && matches(r, u.b)) ||
-      (r.type === 'only' && matches(r, u.b) && !r.vs.has(v));
+      (r.type === 'only' && matches(r, u.b) && !hits(r, v));
     const LEVEL = { preferred: -50, behind: 300, last: 20000 };
     const ruleCost = (u, v) => {
       let c = 0;
@@ -505,15 +506,18 @@
   }
 
   const LEVEL_NAME = { preferred: 'preferred (allocated ahead of others)', behind: 'behind others (used after the normal team)', last: 'last resort (only when nobody else can)' };
+  function ruleGuides(r) { return r.guide === '*' ? ['*'] : (r.guides && r.guides.length) ? r.guides : (r.guide ? [r.guide] : []); }
   function describe(r) {
-    const who = (!r.guide || r.guide === '*') ? 'Every guide' : r.guide, q = '"' + (r.text || '') + '"';
+    const list = ruleGuides(r), every = list[0] === '*', many = every || list.length > 1;
+    const names = every ? 'every guide' : list.length ? (list.length === 1 ? list[0] : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]) : '?';
+    const Who = every ? 'Every guide' : names, q = '"' + (r.text || '') + '"';
     switch (r.type) {
-      case 'priority': return (r.guide || '?') + ' is ' + (LEVEL_NAME[r.level] || r.level) + ' - Tauk excepted';
-      case 'neverLodge': return (who === 'Every guide' ? 'No guide' : who) + ' never drives at ' + (LODGES[+r.lodge - 1] || '?');
-      case 'keepOff': return who + ' never gets bookings containing ' + q;
-      case 'only': return 'Bookings containing ' + q + ' only go to ' + ((r.guides || []).join(', ') || '?');
-      case 'prefer': return 'Bookings containing ' + q + ' go to ' + who + ' where possible';
-      case 'maxDrives': return who + ' drives at most ' + r.n + ' times this month';
+      case 'priority': return (every ? 'Every guide is ' : names + (many ? ' are ' : ' is ')) + (LEVEL_NAME[r.level] || r.level) + ' - Tauk excepted';
+      case 'neverLodge': return (every ? 'No guide drives' : names + (many ? ' never drive' : ' never drives')) + ' at ' + (LODGES[+r.lodge - 1] || '?');
+      case 'keepOff': return (every ? 'No guide gets' : names + (many ? ' never get' : ' never gets')) + ' bookings containing ' + q;
+      case 'only': return 'Bookings containing ' + q + ' only go to ' + names;
+      case 'prefer': return 'Bookings containing ' + q + ' go to ' + names + ' where possible';
+      case 'maxDrives': return Who + (many && !every ? ' each drive' : ' drives') + ' at most ' + r.n + ' times this month';
       case 'exclusive': return 'Bookings containing ' + q + ' always get their own vehicle';
     }
     return r.type;
@@ -627,6 +631,6 @@
 
   function allocationMap(R) { const m = {}; R.P.units.forEach(u => { if (u.veh) m[u.key] = R.P.guides[u.veh - 1].guide; }); return m; }
 
-  const api = { LODGES, LODGE_RGB, STATUS_RGB, WEIGHTS, readWorkbook, prepare, buildLP, interpret, greedy, verify, layout, exportWorkbook, allocationMap, fmtDay, describe, startValues, solveWithHighs, solveTwoStep, readBook, gridSheet, prevFromBookings, optimisedColumn, rulesToRows, rulesFromRows, phoneRows, RULE_COLS };
+  const api = { LODGES, LODGE_RGB, STATUS_RGB, WEIGHTS, readWorkbook, prepare, buildLP, interpret, greedy, verify, layout, exportWorkbook, allocationMap, fmtDay, describe, ruleGuides, startValues, solveWithHighs, solveTwoStep, readBook, gridSheet, prevFromBookings, optimisedColumn, rulesToRows, rulesFromRows, phoneRows, RULE_COLS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RosterEngine = api;
 })(typeof self !== 'undefined' ? self : this);

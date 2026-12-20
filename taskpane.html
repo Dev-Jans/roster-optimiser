@@ -64,7 +64,6 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   <div class="opts">
     <label>Search time <select id="limit"><option value="30">30 s</option><option value="60" selected>1 min</option><option value="120">2 min</option><option value="300">5 min</option></select></label>
     <label><input type="checkbox" id="keep" checked> Keep guests with their last guide where possible</label>
-    <label><input type="checkbox" id="wRoster" checked> Write the Optimised Roster sheet</label>
     <label><input type="checkbox" id="wPhone" checked> Write the Phone view sheet</label>
   </div>
   <div id="clock" aria-live="polite"></div>
@@ -118,7 +117,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   const E = window.RosterEngine;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const RULES_SHEET = 'Optimiser Rules', ROSTER_SHEET = 'Optimised Roster', PHONE_SHEET = 'Phone view';
+  const RULES_SHEET = 'Optimiser Rules', OLD_ROSTER_SHEET = 'Optimised Roster', PHONE_SHEET = 'Phone view';
   let input = null, rules = [], worker = null, timer = null, solving = false, R = null;
 
   // ---------- reading the workbook ----------
@@ -194,7 +193,11 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
       R = E.interpret(P, d.chosen, { status, time: d.secs });
       show();
       $('clock').textContent = 'Writing to the workbook…';
-      try { await writeResults(R); $('clock').textContent = 'Done - written to the workbook. Save the file to keep it.'; }
+      try {
+        const mode = await writeResults(R);
+        $('clock').textContent = mode === 'old' ? 'Done. This workbook\'s Roster can\'t follow the optimiser, so the result is on the "Optimised Roster" sheet - switch to the latest Driver Roster Auto workbook to have one roster. Save the file to keep it.'
+          : 'Done - the Roster sheet now shows the optimised roster. Save the file to keep it.';
+      }
       catch (err) { $('clock').textContent = 'Could not write to the workbook: ' + (err.message || err); }
     };
     w.postMessage({ input, rules: rs, prev, limit });
@@ -235,8 +238,35 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
       cur.values = vals;
       await ctx.sync();
     });
-    if ($('wRoster').checked) await writeRosterSheet(R);
+    const mode = await rosterMode();
+    if (mode === 'formulas') await showRoster();          // the Roster sheet follows "Optimised guide(s)" by itself
+    else if (mode === 'static') await writeRosterSheet(R, 'Roster', false);   // a typed-in roster: write the result into it
+    else await writeRosterSheet(R, OLD_ROSTER_SHEET, true);   // an older formula workbook that can't follow the column
     if ($('wPhone').checked) await writePhoneSheet(R);
+    return mode;
+  }
+
+  // Is the Roster sheet driven by the workbook's formulas (and do they follow "Optimised guide(s)")?
+  async function rosterMode() {
+    return Excel.run(async ctx => {
+      const ros = ctx.workbook.worksheets.getItem('Roster'), area = ros.getRange('A1:BK60'); area.load('formulas');
+      const eng = ctx.workbook.worksheets.getItemOrNullObject('Engine'); eng.load('isNullObject');
+      await ctx.sync();
+      const hasFormulas = area.formulas.some(row => row.some(f => typeof f === 'string' && f.startsWith('=')));
+      // Only a roster with no formulas at all (and no formula engine) is overwritten; anything else is left alone.
+      if (!hasFormulas && eng.isNullObject) return 'static';
+      if (eng.isNullObject) return 'old';
+      const m = eng.getRange('M3'); m.load('formulas'); await ctx.sync();
+      return /SUBSTITUTE/i.test(String(m.formulas[0][0] || '')) ? 'formulas' : 'old';
+    });
+  }
+  async function showRoster() {
+    await Excel.run(async ctx => {
+      const old = ctx.workbook.worksheets.getItemOrNullObject(OLD_ROSTER_SHEET); old.load('isNullObject'); await ctx.sync();
+      if (!old.isNullObject) old.delete();   // the separate sheet is no longer needed: Roster is the optimised roster
+      ctx.workbook.worksheets.getItem('Roster').activate();
+      await ctx.sync();
+    });
   }
 
   async function freshSheet(ctx, name, position) {
@@ -247,10 +277,12 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
     return ws;
   }
 
-  async function writeRosterSheet(R) {
+  async function writeRosterSheet(R, name, recreate) {
     const P = R.P, L = E.layout(R), NC = P.NS + 1;
     await Excel.run(async ctx => {
-      const ws = await freshSheet(ctx, ROSTER_SHEET, 1);
+      let ws;
+      if (recreate) ws = await freshSheet(ctx, name, 1);
+      else { ws = ctx.workbook.worksheets.getItem(name); const all0 = ws.getRange(); all0.unmerge(); all0.clear('All'); await ctx.sync(); }
       const m = [], fills = [], blockTops = [];
       const r1 = [L.title], r2 = [''], r3 = [''];
       L.header.forEach(d => { r1.push(d.day, d.date); r2.push('AM', 'PM'); r3.push('', ''); });

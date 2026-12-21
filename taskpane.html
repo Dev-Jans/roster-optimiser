@@ -65,6 +65,11 @@ table.g td:first-child,table.g th:first-child{text-align:left}
 input.bf{width:52px;min-height:26px;border:1px solid var(--line);border-radius:4px;text-align:center}
 #legacy{font-size:12px;color:#8a5a00;background:#fff4d6;border-radius:6px;padding:6px 8px;margin-top:6px}
 .muted{color:var(--mute);font-size:12px}
+.today{display:grid;gap:4px;padding:8px;border:1px solid var(--line);border-radius:8px}
+.today .warn{color:#9a5b00}
+.today .test{display:flex;gap:6px;align-items:center;font-size:12px;flex-wrap:wrap}
+.today .test input{min-height:28px;border:1px solid var(--line);border-radius:6px;padding:0 6px;font:inherit}
+.today .test button{min-height:28px;border:1px solid var(--line);border-radius:6px;background:none;padding:0 8px;font:inherit;cursor:pointer}
 details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
 </style>
 </head>
@@ -87,7 +92,11 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   <div class="opts">
     <label>Search time <select id="limit"><option value="30">30 s</option><option value="60" selected>1 min</option><option value="120">2 min</option><option value="300">5 min</option></select></label>
     <label><input type="checkbox" id="keep" checked> Keep future guests with their last guide where possible</label>
-    <div class="muted" id="today"></div>
+    <div class="today">
+      <div class="muted" id="today">Checking today's date online…</div>
+      <!-- TEMPORARY test box: remove once the date lock has been checked -->
+      <label class="test">Test date (temporary) <input type="date" id="testDate"> <button type="button" id="testClear">Clear</button></label>
+    </div>
     <label><input type="checkbox" id="wPhone" checked> Write the Phone view sheet</label>
   </div>
   <div id="clock" aria-live="polite"></div>
@@ -179,7 +188,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
     if (solving) { if (worker) { worker.terminate(); worker = null; } stop(); $('clock').textContent = 'Stopped - nothing was changed in the workbook.'; return; }
     $('clock').textContent = 'Reading the workbook…';
     if (!(await refresh())) return;
-    const prev = E.prevFromBookings(input), conf = JSON.parse(JSON.stringify(cfg)), opts = { keep: $('keep').checked, today: todayDay() };
+    const prev = E.prevFromBookings(input), conf = JSON.parse(JSON.stringify(cfg)), opts = { keep: $('keep').checked, today: await todayDay() };
     const limit = +$('limit').value, t0 = Date.now(); let step = 'Starting';
     solving = true; $('run').textContent = 'Stop';
     const tick = () => { $('clock').textContent = step + '… ' + Math.round((Date.now() - t0) / 1000) + ' s of up to ' + limit + ' s'; };
@@ -470,9 +479,50 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   tabsEl.addEventListener('drop', e => { const li = e.target.closest('li.tab'); if (!dragId || !li) return; e.preventDefault(); const to = cfg.order.indexOf(li.dataset.id); const id = dragId; dragId = null; move(id, to); });
   tabsEl.addEventListener('dragend', () => { dragId = null; tabsEl.querySelectorAll('.drag,.over').forEach(x => x.classList.remove('drag', 'over')); });
 
-  // Today on this computer, as a day number. Bookings arriving on or before today keep the guide they already have.
-  function todayDay() { const d = new Date(); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); }
-  (function () { const d = new Date(); $('today').textContent = 'Bookings that have started (arriving on or before today, ' + d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + ') keep the guide they already have.'; })();
+  // ---------- Today's date ----------
+  // Taken from the internet in South African time, so a wrong clock on the computer can't change which bookings are locked.
+  // Bookings arriving on or before today keep the guide they already have.
+  const SA_TZ = 'Africa/Johannesburg', MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  let realToday = null;   // { day, source, at }
+  function saDay(ms) {     // calendar day in South Africa for a moment in time, as a day number
+    try {
+      const p = {}; new Intl.DateTimeFormat('en-CA', { timeZone: SA_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ms)).forEach(x => p[x.type] = x.value);
+      const d = Date.UTC(+p.year, +p.month - 1, +p.day); if (!isNaN(d)) return Math.round(d / 86400000);
+    } catch (e) { }
+    return Math.floor((ms + 2 * 3600000) / 86400000);   // South Africa is UTC+2 all year
+  }
+  function dayText(day) { const d = new Date(day * 86400000); return d.getUTCDate() + ' ' + MON[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); }
+  async function timed(url, opt) { const c = new AbortController(), t = setTimeout(() => c.abort(), 6000); try { return await fetch(url, Object.assign({ cache: 'no-store', signal: c.signal }, opt)); } finally { clearTimeout(t); } }
+  const DATE_SOURCES = [
+    // 1. The add-in's own web server (GitHub) stamps every answer with the time.
+    async () => { const r = await timed(new URL('engine.js?now=' + Math.random().toString(36).slice(2), location.href).href, { method: 'HEAD' }); const h = r.headers.get('Date'); const ms = Date.parse(h); if (!h || isNaN(ms)) throw 0; return { ms, source: 'internet' }; },
+    // 2. and 3. Public time services, in case the first answer is missing.
+    async () => { const j = await (await timed('https://timeapi.io/api/Time/current/zone?timeZone=' + SA_TZ)).json(); return { day: Math.round(Date.UTC(j.year, j.month - 1, j.day) / 86400000), source: 'internet' }; },
+    async () => { const j = await (await timed('https://worldtimeapi.org/api/timezone/' + SA_TZ)).json(); const ms = j.unixtime * 1000; if (isNaN(ms)) throw 0; return { ms, source: 'internet' }; }
+  ];
+  async function fetchToday() {
+    for (const f of DATE_SOURCES) {
+      try { const r = await f(); const day = r.day != null ? r.day : saDay(r.ms); if (day > 20000 && day < 40000) return { day, source: 'internet', at: Date.now() }; } catch (e) { }
+    }
+    return { day: saDay(Date.now()), source: 'computer', at: Date.now() };
+  }
+  function testDay() { const v = $('testDate').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null; const [y, m, d] = v.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86400000); }
+  function showToday() {
+    const el = $('today'), t = testDay();
+    el.className = 'muted';
+    if (t !== null) { el.className = 'warn'; el.textContent = 'TEST DATE in use: treating today as ' + dayText(t) + '. Bookings arriving on or before then keep their guide. Clear the box to go back to the real date.'; return; }
+    if (!realToday) { el.textContent = "Checking today's date online…"; return; }
+    if (realToday.source === 'computer') { el.className = 'warn'; el.textContent = "Couldn't check the date online, so this computer's date (" + dayText(realToday.day) + ') is being used. Bookings arriving on or before then keep their guide.'; return; }
+    el.textContent = 'Today is ' + dayText(realToday.day) + ' (checked online, South African time). Bookings arriving on or before today keep the guide they already have.';
+  }
+  async function todayDay() {
+    const t = testDay(); if (t !== null) return t;
+    if (!realToday || realToday.source !== 'internet' || Date.now() - realToday.at > 10 * 60000) { realToday = await fetchToday(); showToday(); }
+    return realToday.day;
+  }
+  $('testDate').addEventListener('input', showToday);
+  $('testClear').addEventListener('click', () => { $('testDate').value = ''; showToday(); });
+  fetchToday().then(r => { realToday = r; showToday(); });
 
   // ---------- workbook updates (targeted patches) ----------
   const VKEY = 'RosterAllocatorVersion';

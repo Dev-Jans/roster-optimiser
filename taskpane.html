@@ -74,6 +74,14 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   <div id="sub">Starting…</div>
 </header>
 
+<section id="upd" hidden>
+  <h2>Workbook update available</h2>
+  <p class="muted" style="margin:0 0 6px">These changes are added to your workbook as it is. Nothing else is touched, including your own changes. Save a copy first if you like.</p>
+  <ul class="iss" id="updList"></ul>
+  <button class="go" id="updGo" style="margin-top:8px">Apply update</button>
+  <div id="updMsg" class="muted" style="margin-top:6px"></div>
+</section>
+
 <section>
   <button class="go" id="run" disabled>Optimise</button>
   <div class="opts">
@@ -102,6 +110,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
 </section>
 
 <script src="engine.js"></script>
+<script src="patches.js"></script>
 <script>
 {
   const E = window.RosterEngine;
@@ -373,11 +382,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
       } catch (e) { $('clock').textContent = 'Rules could not be saved to the workbook: ' + (e.message || e); }
     }, 500);
   }
-  async function saveTauck(g, n) {
-    try {
-      await Excel.run(async ctx => { ctx.workbook.worksheets.getItem('Guides').getRangeByIndexes(g.row - 1, input.layout.taukBFCol - 1, 1, 1).values = [[n]]; await ctx.sync(); });
-    } catch (e) { $('clock').textContent = 'Could not save to the Guides sheet: ' + (e.message || e); }
-  }
+  const before = g => cfg.tauckBF && cfg.tauckBF[g.guide] !== undefined ? +cfg.tauckBF[g.guide] || 0 : (g.taukBF || 0);
 
   const INFO = {
     rating: 'Rate every guide 1 to 4. 1 is chosen first; 4 is an absolute last resort. Tauck groups ignore ratings.',
@@ -385,7 +390,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
     nongroup: 'Guides who come last for groups that need 2 or more vehicles.',
     lang: 'Languages each guide speaks besides English. A booking\'s Language column (Bookings sheet) then goes to a guide who speaks it.',
     photo: 'Guides who are given priority for photographic guests (Photographic column on the Bookings sheet).',
-    tauck: 'Tauck groups are spread evenly over the Bush Lodge team, counting one per Tauck group driven. Enter each guide\'s count from earlier this year under "Before"; it is saved on the Guides sheet.'
+    tauck: 'Tauck groups are spread evenly over the Bush Lodge team, counting one per Tauck group driven. Enter each guide\'s count from earlier this year under "Before"; it is saved with these rules.'
   };
   const guides = () => input ? input.guides.filter(g => g.guide) : [];
   const bush = () => guides().filter(g => g.home === 1);
@@ -417,10 +422,9 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
       return '<tr><td>' + dot(g) + esc(g.guide) + '</td>' + E.LANGUAGES.map(l => '<td><input type="checkbox" aria-label="' + esc(g.guide) + ' speaks ' + l + '" data-lang="' + esc(g.guide) + '" value="' + l + '"' + (have.has(l) ? ' checked' : '') + '></td>').join('') + '</tr>'; }).join('') + '</table>';
     if (id === 'tauck') {
       const st = {}; if (R) R.stats.forEach(s => st[s.g.guide] = s.taukTrips);
-      h += input.layout.taukBFCol ? '' : '<p><b>The Guides sheet has no "Tauck trips brought forward" column, so "Before" cannot be saved.</b></p>';
-      h += '<table class="g"><tr><th>Guide</th><th>Before</th><th>This month</th><th>Total</th></tr>' + bush().slice().sort((a, b) => (b.taukBF + (st[b.guide] || 0)) - (a.taukBF + (st[a.guide] || 0))).map(g =>
-        '<tr><td>' + esc(g.guide) + '</td><td><input class="bf" type="number" min="0" step="1" data-bf="' + esc(g.guide) + '" value="' + g.taukBF + '"' + (input.layout.taukBFCol ? '' : ' disabled') + ' aria-label="Tauck groups before this month for ' + esc(g.guide) + '"></td><td>' +
-        (R ? (st[g.guide] || 0) : '-') + '</td><td><b>' + (g.taukBF + (R ? (st[g.guide] || 0) : 0)) + '</b></td></tr>').join('') + '</table>' + (R ? '' : '<p>"This month" fills in after you press Optimise.</p>');
+      h += '<table class="g"><tr><th>Guide</th><th>Before</th><th>This month</th><th>Total</th></tr>' + bush().slice().sort((a, b) => (before(b) + (st[b.guide] || 0)) - (before(a) + (st[a.guide] || 0))).map(g =>
+        '<tr><td>' + esc(g.guide) + '</td><td><input class="bf" type="number" min="0" step="1" data-bf="' + esc(g.guide) + '" value="' + before(g) + '" aria-label="Tauck groups before this month for ' + esc(g.guide) + '"></td><td>' +
+        (R ? (st[g.guide] || 0) : '-') + '</td><td><b>' + (before(g) + (R ? (st[g.guide] || 0) : 0)) + '</b></td></tr>').join('') + '</table>' + (R ? '' : '<p>"This month" fills in after you press Optimise.</p>');
     }
     return h;
   }
@@ -453,7 +457,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
     if (t.dataset.all) { const list = t.dataset.all === 'earth' ? bush() : guides(); cfg[t.dataset.all] = t.checked ? list.map(g => g.guide) : []; }
     if (t.dataset.list) { const s = new Set(cfg[t.dataset.list]); t.checked ? s.add(t.value) : s.delete(t.value); cfg[t.dataset.list] = [...s]; }
     if (t.dataset.lang) { const s = new Set(cfg.lang[t.dataset.lang] || []); t.checked ? s.add(t.value) : s.delete(t.value); cfg.lang[t.dataset.lang] = E.LANGUAGES.filter(l => s.has(l)); }
-    if (t.dataset.bf) { const g = guides().find(x => x.guide === t.dataset.bf), n = Math.max(0, Math.round(+t.value) || 0); if (g) { g.taukBF = n; saveTauck(g, n); } drawTabs(); return; }
+    if (t.dataset.bf) { cfg.tauckBF = cfg.tauckBF || {}; cfg.tauckBF[t.dataset.bf] = Math.max(0, Math.round(+t.value) || 0); drawTabs(); save(); return; }
     const sc = li.querySelector('.chips') ? li.querySelector('.chips').scrollTop : 0;
     drawTabs(); save();
     const nli = tabsEl.querySelector('li[data-id="' + id + '"] .chips'); if (nli) nli.scrollTop = sc;
@@ -463,6 +467,38 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   tabsEl.addEventListener('dragover', e => { const li = e.target.closest('li.tab'); if (!dragId || !li) return; e.preventDefault(); tabsEl.querySelectorAll('.over').forEach(x => x.classList.remove('over')); li.classList.add('over'); });
   tabsEl.addEventListener('drop', e => { const li = e.target.closest('li.tab'); if (!dragId || !li) return; e.preventDefault(); const to = cfg.order.indexOf(li.dataset.id); const id = dragId; dragId = null; move(id, to); });
   tabsEl.addEventListener('dragend', () => { dragId = null; tabsEl.querySelectorAll('.drag,.over').forEach(x => x.classList.remove('drag', 'over')); });
+
+  // ---------- workbook updates (targeted patches) ----------
+  const VKEY = 'RosterAllocatorVersion';
+  let pending = [];
+  async function checkUpdates() {
+    try {
+      const out = await Excel.run(async ctx => {
+        const res = [];
+        for (const p of RosterPatches.PATCHES) { try { res.push(Object.assign({ p }, await p.check(ctx))); } catch (e) { res.push({ p, state: 'skip', note: 'Could not be checked (' + (e.message || e) + ').' }); } }
+        return res;
+      });
+      pending = out.filter(x => x.state === 'needed');
+      const skipped = out.filter(x => x.state === 'skip');
+      $('upd').hidden = !pending.length && !skipped.length;
+      $('updGo').hidden = !pending.length;
+      $('updList').innerHTML = pending.map(x => '<li class="info"><b>' + esc(x.p.title) + '</b><small>' + esc(x.p.detail) + '</small></li>').join('') +
+        skipped.map(x => '<li class="warn"><b>' + esc(x.p.title) + '</b> - not applied<small>' + esc(x.note) + '</small></li>').join('');
+    } catch (e) { /* a read failure here should never block the panel */ }
+  }
+  $('updGo').addEventListener('click', async () => {
+    $('updGo').disabled = true; $('updMsg').textContent = 'Updating…';
+    const done = [], failed = [];
+    for (const x of pending) {
+      try { await Excel.run(async ctx => { const fresh = await x.p.check(ctx); if (fresh.state === 'needed') await x.p.apply(ctx, fresh.plan); }); done.push(x.p.title); }
+      catch (e) { failed.push(x.p.title + ' (' + (e.message || e) + ')'); }
+    }
+    try { if (!failed.length) await Excel.run(async ctx => { ctx.workbook.properties.custom.add(VKEY, RosterPatches.LATEST); await ctx.sync(); }); } catch (e) {}
+    $('updGo').disabled = false;
+    await checkUpdates();
+    $('upd').hidden = false;
+    $('updMsg').textContent = (done.length ? 'Updated: ' + done.join('; ') + '. Save the workbook to keep it.' : '') + (failed.length ? ' Not updated: ' + failed.join('; ') + '.' : '');
+  });
 
   $('run').addEventListener('click', optimise);
 
@@ -474,7 +510,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   Office.onReady(info => {
     if (info.host !== Office.HostType.Excel) { $('sub').textContent = 'Open this add-in from Excel.'; return; }
     if (!Office.context.requirements.isSetSupported('ExcelApi', '1.9')) { $('sub').textContent = 'This version of Excel is too old for the add-in - update Microsoft 365.'; return; }
-    refresh();
+    refresh().then(checkUpdates);
     setTimeout(getWorker, 300);
   });
 }

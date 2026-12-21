@@ -201,7 +201,7 @@
   const LANGUAGES = ['French', 'Spanish', 'Afrikaans', 'Russian', 'German', 'Portuguese'];
   const TIER_WEIGHTS = [200000, 40000, 8000, 1600, 320, 64];   // per vehicle-load (about 4 drives), top tab first
   const RATING_COST = { 1: 0, 2: 0.15, 3: 0.4, 4: 1 };          // share of the tab weight for using a guide of each rating
-  function defaultConfig() { return { order: TABS.map(t => t.id), on: {}, rating: {}, earth: [], nongroup: [], lang: {}, photo: [] }; }
+  function defaultConfig() { return { order: TABS.map(t => t.id), on: {}, rating: {}, earth: [], nongroup: [], lang: {}, photo: [], tauckBF: {} }; }
   function normConfig(c) {
     const d = defaultConfig(); c = Object.assign(d, c || {});
     const known = TABS.map(t => t.id);
@@ -217,6 +217,7 @@
       if (id === 'rating') Object.keys(c.rating).sort().forEach(g => { if (+c.rating[g] > 1) rows.push([i + 1, name, '', g, +c.rating[g]]); });
       if (id === 'earth' || id === 'nongroup' || id === 'photo') c[id].forEach(g => rows.push([i + 1, name, '', g, 'Y']));
       if (id === 'lang') Object.keys(c.lang).sort().forEach(g => { if ((c.lang[g] || []).length) rows.push([i + 1, name, '', g, c.lang[g].join(', ')]); });
+      if (id === 'tauck') Object.keys(c.tauckBF).sort().forEach(g => rows.push([i + 1, name, '', g, +c.tauckBF[g] || 0]));
     });
     return rows;
   }
@@ -231,7 +232,8 @@
       if (!guide) { ord.push([+x[0] || 99, id]); if (/^n/i.test(str(x[2]))) c.on[id] = false; return; }
       if (id === 'rating') c.rating[guide] = Math.min(4, Math.max(1, Math.round(+set) || 1));
       else if (id === 'lang') c.lang[guide] = set.split(',').map(s => s.trim()).filter(l => LANGUAGES.includes(l));
-      else if (id !== 'tauck' && /^y/i.test(set)) c[id].push(guide);
+      else if (id === 'tauck') c.tauckBF[guide] = Math.max(0, Math.round(+set) || 0);
+      else if (/^y/i.test(set)) c[id].push(guide);
     });
     if (ord.length) c.order = ord.sort((a, b) => a[0] - b[0]).map(o => o[1]);
     return { config: normConfig(c), legacy: false };
@@ -240,7 +242,10 @@
 
   // ---------- preparation ----------
   function prepare(input, prev, rulesIn, configIn) {
-    const { monthStart, settings, guides, bookings, leave } = input;
+    const { monthStart, settings, bookings, leave } = input;
+    // Tauck groups driven earlier this year: kept with the rule tabs (falls back to the Guides sheet in older workbooks)
+    const bfIn = (configIn && configIn.tauckBF) || {};
+    const guides = input.guides.map(g => Object.assign({}, g, bfIn[g.guide] !== undefined ? { taukBF: +bfIn[g.guide] || 0 } : {}));
     const md = new Date(monthStart * DAY);
     const days = new Date(Date.UTC(md.getUTCFullYear(), md.getUTCMonth() + 1, 0)).getUTCDate();
     const NS = days * 2, C = settings.maxPax;

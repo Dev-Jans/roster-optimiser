@@ -18,3 +18,10 @@ Six rule tabs, ordered by importance (drag to reorder; top is most important). E
 5. **Photographic** - guides with priority for bookings marked Photographic (Y).
 6. **Tauck Counter** - Tauck groups spread evenly over the Bush Lodge team, one count per group; earlier counts kept on the Guides sheet.
 
+## Workbook updates
+
+Design changes reach an existing workbook as small, targeted patches (`patches.js`). When the panel opens it checks
+the workbook; if a patch applies it shows "Workbook update available" with a list of what will change. Each patch checks
+the exact formulas it expects and skips anything that differs, so the user's own changes are never overwritten. The
+applied version is stored as the workbook property `RosterAllocatorVersion`.
+

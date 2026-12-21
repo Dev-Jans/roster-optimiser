@@ -297,7 +297,7 @@
       for (let k = 1; k <= n; k++) {
         const pax = Math.max(0, Math.min(cap, b.pax - cap * (k - 1)));
         const u = { id: units.length, b, k, n, pax, lodge: b.lodge, s, e, sc: Math.max(s, 1), ec: Math.min(e, NS), own,
-          w: own ? C : pax, tauk: configIn ? isTauck(b.name, kw) : b.name.toLowerCase().includes(kw), req: gv(b.req), pin: k === 1 ? gv(b.pin) : 0,
+          w: own ? C : pax, tauk: isTauck(b.name, kw), req: gv(b.req), pin: k === 1 ? gv(b.pin) : 0,
           lang: LANGUAGES.find(l => l.toLowerCase() === (b.language || '').trim().toLowerCase()) || '', photo: !!b.photo,
           key: [b.name.toLowerCase(), b.arr, b.lodge, k].join('|') };
         u.drives = Math.max(0, u.ec - u.sc + 1);
@@ -313,6 +313,7 @@
         if (!g.guide || !g.active) return;
         const lodgeOk = g.home === u.lodge || g.home === 1 || g.v === u.req || g.v === u.pin;
         if (!lodgeOk) return;
+        if (u.tauk && g.home !== 1 && g.v !== u.pin) return;   // only Bush Lodge guides drive Tauck
         let free = true;
         for (let t = u.sc; t <= u.ec; t++) if (status[g.v][t] > 0) { free = false; break; }
         if (!free && g.v !== u.pin) return;
@@ -536,7 +537,7 @@
       } else {
         if (u.pin && u.veh !== u.pin) issues.push({ level: 'warn', unit: u, text: who + ' - pinned to ' + G[u.pin].guide + ' but that clashes; moved to ' + G[u.veh].guide + '.' });
         if (u.pin && u.veh === u.pin) { for (let t = u.sc; t <= u.ec; t++) if (P.status[u.veh][t] > 0) { issues.push({ level: 'warn', unit: u, text: who + ' - pinned to ' + G[u.veh].guide + ' who is unavailable on part of the stay.' }); break; } }
-        if (u.req && u.veh !== u.req) issues.push({ level: 'warn', unit: u, text: who + ' - requested ' + G[u.req].guide + ', who is not free; given to ' + G[u.veh].guide + '.' });
+        if (u.req && u.veh !== u.req) issues.push({ level: 'warn', unit: u, text: who + ' - requested ' + G[u.req].guide + (u.tauk && G[u.req].home !== 1 ? ', but only Bush Lodge guides drive Tauck' : ', who is not free') + '; given to ' + G[u.veh].guide + '.' });
         if ((lanesNeeded[u.veh] || 0) > 6 && u.lane > 6) issues.push({ level: 'warn', unit: u, text: who + ' - more than 6 parties at once on ' + G[u.veh].guide + '.' });
       }
     });
@@ -630,6 +631,7 @@
         if (new Set(on.map(u => u.lodge)).size > 1) bad.push('two lodges ' + g.guide + ' slot ' + t);
         if (P.status[g.v][t] > 0 && on.some(u => u.pin !== g.v)) bad.push('unavailable ' + g.guide + ' slot ' + t);
         if (on.some(u => u.lodge !== g.home && g.home !== 1 && u.req !== g.v && u.pin !== g.v)) bad.push('home lodge ' + g.guide + ' slot ' + t);
+        if (g.home !== 1 && on.some(u => u.tauk && u.pin !== g.v)) bad.push('Tauck with non-Bush guide ' + g.guide + ' slot ' + t);
       }
     });
     return bad;

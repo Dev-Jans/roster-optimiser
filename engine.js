@@ -11,8 +11,8 @@
   const STATUS_RGB = { 2: 'FFAEAAAA', 3: 'FF757171', 4: 'FFFF0000' };
   const WEIGHTS = {
     hold: 10000000,    // a vehicle-load left on hold (outweighs every rule)
-    pin: 100000,       // honour "Pin to guide"
-    req: 20000,        // honour "Requested guide"
+    pin: 3000000,      // honour "Pin to guide" and bookings already under way (only guests on hold count for more)
+    req: 1000000,      // honour "Requested guide" (above every rule tab)
     keep: 300,         // keep a guest with the guide from the last run
     offHome: 100,      // per drive a Bush Lodge guide spends at another lodge
     taukMax: 2000,     // per Tauk drive of the busiest Tauk guide (year to date) - keeps Tauk even
@@ -366,6 +366,56 @@
     return { input, settings, guides, units, bookingInfo, status, adjId, adjLabel, NS, days, monthStart, C, gv, allRules, live, hits, matches, blocks, ruleCost, missCost, cfg };
   }
 
+  // ---------- costs shared by the model and the clean-up pass ----------
+  function xCost(P, W, G, u, v) {
+    const g = G[v];
+    let c = 0;
+    if (g.home !== u.lodge) c += W.offHome * Math.max(1, u.drives);
+    if (u.pin && v !== u.pin) c += W.pin;
+    if (u.req && v !== u.req) c += W.req;
+    if (u.prev && v !== u.prev) c += W.keep;
+    if (u.tauk && !P.cfg) c += W.taukBF * g.taukBF;
+    c += P.ruleCost(u, v);
+    if (P.cfg) c += P.cfg.cost(u, v);
+    return c;
+  }
+  function holdCost(P, W, u) { return W.hold + (u.pin ? W.pin : 0) + (u.req ? W.req : 0) + (u.prev ? W.keep : 0) + P.missCost(u); }
+
+  // Clean-up pass: repeatedly move single vehicle-loads to a cheaper guide where the rules allow it.
+  function improve(P, W, passes) {
+    W = Object.assign({}, WEIGHTS, W || {});
+    const G = {}; P.guides.forEach(g => G[g.v] = g);
+    const occ = {};   // v -> t -> [units]
+    const add = (u, v) => { for (let t = u.sc; t <= u.ec; t++) { const m = occ[v] = occ[v] || {}; (m[t] = m[t] || []).push(u); } };
+    const rem = (u, v) => { for (let t = u.sc; t <= u.ec; t++) { const a = occ[v][t]; a.splice(a.indexOf(u), 1); } };
+    P.units.forEach(u => { if (u.veh) add(u, u.veh); });
+    const capped = new Set(); P.live.filter(r => r.type === 'maxDrives' && r.strength !== 'prefer').forEach(r => P.guides.forEach(g => { if (P.hits(r, g.v)) capped.add(g.v); }));
+    const fits = (u, v) => {
+      if (capped.has(v) && v !== u.pin) return false;
+      for (let t = u.sc; t <= u.ec; t++) {
+        const on = (occ[v] && occ[v][t]) || [];
+        if (!on.length) continue;
+        if (u.own || on.some(o => o.own || o.lodge !== u.lodge)) return false;
+        if (on.reduce((a, o) => a + o.w, 0) + u.w > P.C) return false;
+      }
+      return true;
+    };
+    let moved = 0;
+    for (let pass = 0; pass < (passes || 4); pass++) {
+      let changed = false;
+      P.units.forEach(u => {
+        const cur = u.veh ? xCost(P, W, G, u, u.veh) : holdCost(P, W, u);
+        if (u.veh) rem(u, u.veh);
+        let best = u.veh, bc = cur;
+        u.cands.forEach(v => { if (v === u.veh || !fits(u, v)) return; const c = xCost(P, W, G, u, v); if (c < bc - 1e-6) { bc = c; best = v; } });
+        if (best) add(u, best);
+        if (best !== u.veh) { u.veh = best; changed = true; moved++; }
+      });
+      if (!changed) break;
+    }
+    return moved;
+  }
+
   // ---------- model ----------
   function buildLP(P, W, opts) {
     opts = opts || {};
@@ -378,19 +428,10 @@
     const cover = {}; // `${v}|${t}|${l}` -> [unit ids]
     P.units.forEach(u => {
       const row = [];
-      const miss = (u.pin ? W.pin : 0) + (u.req ? W.req : 0) + (u.prev ? W.keep : 0) + P.missCost(u);
-      bins.push('h' + u.id); obj.push(fmt(W.hold + miss, 'h' + u.id)); hNames.push('h' + u.id);
+      bins.push('h' + u.id); obj.push(fmt(holdCost(P, W, u), 'h' + u.id)); hNames.push('h' + u.id);
       u.cands.forEach(v => {
         const x = 'x' + u.id + '_' + v; bins.push(x); row.push(' + ' + x); xNames.push(x);
-        const g = G[v];
-        let c = 0;
-        if (g.home !== u.lodge) c += W.offHome * Math.max(1, u.drives);
-        if (u.pin && v !== u.pin) c += W.pin;
-        if (u.req && v !== u.req) c += W.req;
-        if (u.prev && v !== u.prev) c += W.keep;
-        if (u.tauk && !P.cfg) c += W.taukBF * g.taukBF;
-        c += P.ruleCost(u, v);
-        if (P.cfg) c += P.cfg.cost(u, v);
+        const c = xCost(P, W, G, u, v);
         if (c) obj.push(fmt(c, x));
         for (let t = u.sc; t <= u.ec; t++) { const k = v + '|' + t + '|' + u.lodge; (cover[k] = cover[k] || []).push(u); }
       });
@@ -484,7 +525,7 @@
   // Two-step search: (1) fit as many guests as possible, (2) best roster without putting anyone else on hold.
   function solveTwoStep(highs, P, W, limit, onStep) {
     const t0 = Date.now(), left = () => Math.max(5, limit - (Date.now() - t0) / 1000);
-    greedy(P);
+    greedy(P); improve(P, W);
     let best = P.units.map(u => u.veh), steps = [];
     const apply = names => { const s = new Set(names); P.units.forEach(u => { u.veh = 0; u.cands.forEach(v => { if (s.has('x' + u.id + '_' + v)) u.veh = v; }); }); };
     const valid = names => { const per = {}; names.forEach(n => { const u = +n.slice(1).split('_')[0]; per[u] = (per[u] || 0) + 1; }); return Object.values(per).every(c => c === 1); };
@@ -494,7 +535,7 @@
       const M1 = buildLP(P, W, { holdOnly: true });
       const r1 = solveWithHighs(highs, M1, startValues(P, M1), { time_limit: Math.max(5, limit * 0.35), mip_rel_gap: 0 });
       steps.push(r1.status);
-      if (r1.chosen.length && valid(r1.chosen)) { const before = holds(); apply(r1.chosen); if (holds() <= before) best = P.units.map(u => u.veh); else P.units.forEach((u, i) => u.veh = best[i]); }
+      if (r1.chosen.length && valid(r1.chosen)) { const before = holds(); apply(r1.chosen); if (holds() <= before) { improve(P, W); best = P.units.map(u => u.veh); } else P.units.forEach((u, i) => u.veh = best[i]); }
     }
     if (onStep) onStep('Balancing the roster');
     const H = holds();
@@ -502,6 +543,7 @@
     const r2 = solveWithHighs(highs, M2, startValues(P, M2), { time_limit: left(), mip_rel_gap: 0.002 });
     steps.push(r2.status);
     if (r2.chosen.length && valid(r2.chosen)) apply(r2.chosen); else P.units.forEach((u, i) => u.veh = best[i]);
+    improve(P, W);
     const chosen = []; P.units.forEach(u => { if (u.veh) chosen.push('x' + u.id + '_' + u.veh); });
     return { chosen, status: r2.code === 7 ? 'Optimal' : (r2.code === 13 ? 'Time limit reached' : steps.join(' / ')), secs: (Date.now() - t0) / 1000, nVars: M2.nVars };
   }
@@ -613,7 +655,7 @@
       for (let t = u.sc; t <= u.ec; t++) { const o = load[v] && load[v][t]; if (o && (o.lodge !== u.lodge || o.w + u.w > P.C)) return false; }
       return true;
     };
-    const order = P.units.slice().sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || (b.own - a.own) || (b.drives - a.drives) || a.id - b.id);
+    const order = P.units.slice().sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || (b.req ? 1 : 0) - (a.req ? 1 : 0) || (b.own - a.own) || (b.drives - a.drives) || a.id - b.id);
     const drives = {}, slots = {}, taukSoFar = {};
     const caps = {}; P.live.filter(r => r.type === 'maxDrives' && r.strength !== 'prefer').forEach(r => P.guides.forEach(g => { if (P.hits(r, g.v)) caps[g.v] = Math.min(caps[g.v] ?? Infinity, +r.n); }));
     const capOk = (u, v) => { if (caps[v] === undefined) return true; const s = slots[v] || new Set(); let n = s.size; for (let t = u.sc; t <= u.ec; t++) if (!s.has(t)) n++; return n <= caps[v]; };
@@ -776,6 +818,6 @@
 
   function allocationMap(R) { const m = {}; R.P.units.forEach(u => { if (u.veh) m[u.key] = R.P.guides[u.veh - 1].guide; }); return m; }
 
-  const api = { LODGES, LODGE_RGB, STATUS_RGB, WEIGHTS, readWorkbook, prepare, buildLP, interpret, greedy, verify, layout, exportWorkbook, allocationMap, fmtDay, describe, ruleGuides, startValues, solveWithHighs, solveTwoStep, TABS, LANGUAGES, TIER_WEIGHTS, defaultConfig, normConfig, configToRows, configFromRows, readBook, gridSheet, prevFromBookings, optimisedColumn, rulesToRows, rulesFromRows, phoneRows, RULE_COLS };
+  const api = { LODGES, LODGE_RGB, STATUS_RGB, WEIGHTS, readWorkbook, prepare, buildLP, interpret, greedy, verify, layout, exportWorkbook, allocationMap, fmtDay, describe, ruleGuides, startValues, solveWithHighs, solveTwoStep, improve, TABS, LANGUAGES, TIER_WEIGHTS, defaultConfig, normConfig, configToRows, configFromRows, readBook, gridSheet, prevFromBookings, optimisedColumn, rulesToRows, rulesFromRows, phoneRows, RULE_COLS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RosterEngine = api;
 })(typeof self !== 'undefined' ? self : this);

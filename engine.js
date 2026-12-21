@@ -10,7 +10,7 @@
   const TYPES = { 'working': 1, 'day off': 2, 'leave': 3, 'training': 4 };
   const STATUS_RGB = { 2: 'FFAEAAAA', 3: 'FF757171', 4: 'FFFF0000' };
   const WEIGHTS = {
-    hold: 1000000,     // a vehicle-load left on hold
+    hold: 10000000,    // a vehicle-load left on hold (outweighs every rule)
     pin: 100000,       // honour "Pin to guide"
     req: 20000,        // honour "Requested guide"
     keep: 300,         // keep a guest with the guide from the last run
@@ -91,28 +91,31 @@
       return { hr, map };
     };
     const G = columns(gd, { idx: ['#', 'no'], vehicle: ['vehicle', 'vehicle code'], guide: ['guide', 'guide name'], tracker: ['tracker'], home: ['home lodge', 'lodge'],
-      active: ['active y n', 'active'], leaveStart: ['leave cycle start', 'leave start'], taukBF: ['tauk drives brought forward', 'tauk brought forward'] },
+      active: ['active y n', 'active'], leaveStart: ['leave cycle start', 'leave start'],
+      taukBF: ['tauck trips brought forward', 'tauk trips brought forward', 'tauck brought forward', 'tauk drives brought forward', 'tauk brought forward'] },
       { idx: 1, vehicle: 2, guide: 3, tracker: 4, home: 5, active: 6, leaveStart: 7, taukBF: 8 });
     const guides = [];
     for (let r = G.hr + 1; r <= gd.rowCount; r++) {
       const g = f => val(gd.getCell(r, G.map[f]));
       if (typeof g('idx') !== 'number' && !str(g('guide'))) continue;
-      guides.push({ v: guides.length + 1, vehicle: str(g('vehicle')), guide: str(g('guide')), tracker: str(g('tracker')),
+      guides.push({ v: guides.length + 1, row: r, vehicle: str(g('vehicle')), guide: str(g('guide')), tracker: str(g('tracker')),
         home: Math.max(1, LODGES.indexOf(str(g('home'))) + 1), active: !/^n/i.test(str(g('active'))),
         leaveStart: toDay(g('leaveStart')), taukBF: +g('taukBF') || 0 });
     }
     const Bc = columns(bk, { name: ['guest booking name', 'booking name', 'guest name', 'booking', 'name'], pax: ['guests', 'pax', 'no of guests', 'number of guests'],
       lodge: ['lodge'], arr: ['arrival date', 'arrival', 'arrive'], dep: ['departure date', 'departure', 'depart'], excl: ['exclusive'], group: ['group split over vehicles', 'group'],
       prov: ['provisional'], req: ['requested guide', 'request'], pin: ['pin to guide', 'pin', 'locked guide'], vehOverride: ['vehicles override'], notes: ['notes'],
-      optimised: ['optimised guide s', 'optimised guides', 'optimised guide'] },
-      { name: 2, pax: 3, lodge: 4, arr: 5, dep: 6, excl: 7, group: 8, prov: 9, req: 10, pin: 11, vehOverride: 12, notes: 13, optimised: 0 });
+      optimised: ['optimised guide s', 'optimised guides', 'optimised guide'], language: ['language', 'special language', 'language requested'],
+      photo: ['photographic y', 'photographic', 'photo'] },
+      { name: 2, pax: 3, lodge: 4, arr: 5, dep: 6, excl: 7, group: 8, prov: 9, req: 10, pin: 11, vehOverride: 12, notes: 13, optimised: 0, language: 0, photo: 0 });
     const bookings = [];
     for (let r = Bc.hr + 1; r <= bk.rowCount; r++) {
       const g = f => val(bk.getCell(r, Bc.map[f]));
       const name = str(g('name')); if (!name) continue;
       bookings.push({ row: r, no: bookings.length + 1, name, pax: +g('pax') || 0, lodgeName: str(g('lodge')), lodge: LODGES.indexOf(str(g('lodge'))) + 1,
         arr: toDay(g('arr')), dep: toDay(g('dep')), excl: yes(g('excl')), group: yes(g('group')), prov: yes(g('prov')), req: str(g('req')), pin: str(g('pin')),
-        vehOverride: +g('vehOverride') || 0, notes: str(g('notes')), optimised: Bc.map.optimised ? str(g('optimised')) : '' });
+        vehOverride: +g('vehOverride') || 0, notes: str(g('notes')), optimised: Bc.map.optimised ? str(g('optimised')) : '',
+        language: Bc.map.language ? str(g('language')) : '', photo: Bc.map.photo ? yes(g('photo')) : false });
     }
     const Lc = columns(lv, { guide: ['guide'], type: ['type'], from: ['from date'], fromS: ['from am pm'], to: ['to date'], toS: ['to am pm'], label: ['label shown on roster', 'label'] },
       { guide: 1, type: 2, from: 3, fromS: 4, to: 5, toS: 6, label: 7 });
@@ -124,7 +127,8 @@
       const to = toDay(g('to'));
       leave.push({ id: leave.length + 1, guide, code: TYPES[type], from, fromPM: /^p/i.test(str(g('fromS'))), to: to === null ? from : to, toAM: /^a/i.test(str(g('toS'))), label: str(g('label')) });
     }
-    return { monthStart, settings, guides, bookings, leave, layout: { bookingsHeaderRow: Bc.hr, optimisedCol: Bc.map.optimised || 0, bookingsLastCol: Math.max(...Object.values(Bc.map)) } };
+    return { monthStart, settings, guides, bookings, leave, layout: { bookingsHeaderRow: Bc.hr, optimisedCol: Bc.map.optimised || 0, bookingsLastCol: Math.max(...Object.values(Bc.map)),
+      guidesHeaderRow: G.hr, taukBFCol: G.map.taukBF || 0 } };
   }
 
   // Last allocation, as written in the Bookings "Optimised guide(s)" column
@@ -185,8 +189,57 @@
     return out;
   }
 
+  // ---------- ordered rule tabs (Excel add-in) ----------
+  // Order = importance: if not every guest can be allocated, the bottom rule is broken first.
+  const TABS = [
+    { id: 'rating', name: 'Priority Rating' },
+    { id: 'earth', name: 'Earth Lodge Ranger' },
+    { id: 'nongroup', name: 'Non group guides' },
+    { id: 'lang', name: 'Special Languages Guides' },
+    { id: 'photo', name: 'Photographic' },
+    { id: 'tauck', name: 'Tauck Counter' }];
+  const LANGUAGES = ['French', 'Spanish', 'Afrikaans', 'Russian', 'German', 'Portuguese'];
+  const TIER_WEIGHTS = [200000, 40000, 8000, 1600, 320, 64];   // per vehicle-load (about 4 drives), top tab first
+  const RATING_COST = { 1: 0, 2: 0.15, 3: 0.4, 4: 1 };          // share of the tab weight for using a guide of each rating
+  function defaultConfig() { return { order: TABS.map(t => t.id), on: {}, rating: {}, earth: [], nongroup: [], lang: {}, photo: [] }; }
+  function normConfig(c) {
+    const d = defaultConfig(); c = Object.assign(d, c || {});
+    const known = TABS.map(t => t.id);
+    c.order = (c.order || []).filter(id => known.includes(id)); known.forEach(id => { if (!c.order.includes(id)) c.order.push(id); });
+    return c;
+  }
+  function configToRows(c) {
+    c = normConfig(c);
+    const rows = [['Order', 'Rule', 'Active', 'Guide', 'Setting']];
+    c.order.forEach((id, i) => {
+      const name = TABS.find(t => t.id === id).name;
+      rows.push([i + 1, name, c.on[id] === false ? 'N' : 'Y', '', '']);
+      if (id === 'rating') Object.keys(c.rating).sort().forEach(g => { if (+c.rating[g] > 1) rows.push([i + 1, name, '', g, +c.rating[g]]); });
+      if (id === 'earth' || id === 'nongroup' || id === 'photo') c[id].forEach(g => rows.push([i + 1, name, '', g, 'Y']));
+      if (id === 'lang') Object.keys(c.lang).sort().forEach(g => { if ((c.lang[g] || []).length) rows.push([i + 1, name, '', g, c.lang[g].join(', ')]); });
+    });
+    return rows;
+  }
+  function configFromRows(rows) {
+    const c = defaultConfig();
+    if (!rows || !rows.length || str(rows[0][0]).toLowerCase() !== 'order') return { config: c, legacy: !!(rows && rows.length) };
+    const byName = {}; TABS.forEach(t => byName[t.name.toLowerCase()] = t.id);
+    const ord = [];
+    rows.slice(1).forEach(x => {
+      const id = byName[str(x[1]).toLowerCase()]; if (!id) return;
+      const guide = str(x[3]), set = str(x[4]);
+      if (!guide) { ord.push([+x[0] || 99, id]); if (/^n/i.test(str(x[2]))) c.on[id] = false; return; }
+      if (id === 'rating') c.rating[guide] = Math.min(4, Math.max(1, Math.round(+set) || 1));
+      else if (id === 'lang') c.lang[guide] = set.split(',').map(s => s.trim()).filter(l => LANGUAGES.includes(l));
+      else if (id !== 'tauck' && /^y/i.test(set)) c[id].push(guide);
+    });
+    if (ord.length) c.order = ord.sort((a, b) => a[0] - b[0]).map(o => o[1]);
+    return { config: normConfig(c), legacy: false };
+  }
+  const isTauck = (name, kw) => { const n = name.toLowerCase(); return /tau(c)?k/.test(n) || (!!kw && n.includes(kw)); };
+
   // ---------- preparation ----------
-  function prepare(input, prev, rulesIn) {
+  function prepare(input, prev, rulesIn, configIn) {
     const { monthStart, settings, guides, bookings, leave } = input;
     const md = new Date(monthStart * DAY);
     const days = new Date(Date.UTC(md.getUTCFullYear(), md.getUTCMonth() + 1, 0)).getUTCDate();
@@ -244,7 +297,8 @@
       for (let k = 1; k <= n; k++) {
         const pax = Math.max(0, Math.min(cap, b.pax - cap * (k - 1)));
         const u = { id: units.length, b, k, n, pax, lodge: b.lodge, s, e, sc: Math.max(s, 1), ec: Math.min(e, NS), own,
-          w: own ? C : pax, tauk: b.name.toLowerCase().includes(kw), req: gv(b.req), pin: k === 1 ? gv(b.pin) : 0,
+          w: own ? C : pax, tauk: configIn ? isTauck(b.name, kw) : b.name.toLowerCase().includes(kw), req: gv(b.req), pin: k === 1 ? gv(b.pin) : 0,
+          lang: LANGUAGES.find(l => l.toLowerCase() === (b.language || '').trim().toLowerCase()) || '', photo: !!b.photo,
           key: [b.name.toLowerCase(), b.arr, b.lodge, k].join('|') };
         u.drives = Math.max(0, u.ec - u.sc + 1);
         u.prev = prev && prev[u.key] ? gv(prev[u.key]) : 0;
@@ -267,7 +321,36 @@
       });
     });
     const missCost = u => live.reduce((a, r) => a + (r.type === 'prefer' && matches(r, u.b) ? 3000 : 0), 0);
-    return { input, settings, guides, units, bookingInfo, status, adjId, adjLabel, NS, days, monthStart, C, gv, allRules, live, hits, matches, blocks, ruleCost, missCost };
+    // ordered rule tabs
+    let cfg = null;
+    if (configIn) {
+      const c = normConfig(configIn), G = {}; guides.forEach(g => G[g.v] = g);
+      const set = names => new Set((names || []).map(gv).filter(Boolean));
+      const w = {}; c.order.forEach((id, i) => { w[id] = c.on[id] === false ? 0 : TIER_WEIGHTS[i]; });
+      const rating = {}; guides.forEach(g => { rating[g.v] = Math.min(4, Math.max(1, +c.rating[g.guide] || 1)); });
+      const langs = {}; Object.keys(c.lang).forEach(n => { const v = gv(n); if (v) langs[v] = new Set(c.lang[n]); });
+      cfg = { c, w, rating, earth: set(c.earth), nongroup: set(c.nongroup), photo: set(c.photo), langs, pos: id => c.order.indexOf(id) + 1 };
+      // which rules a guide would break by taking a vehicle-load (requests and pins are exempt)
+      cfg.broken = (u, v) => {
+        const out = [];
+        if (v === u.pin || v === u.req) return out;
+        if (u.lodge === 2 && G[v].home === 1 && cfg.earth.size && !cfg.earth.has(v)) out.push('earth');
+        if (u.n >= 2 && cfg.nongroup.has(v)) out.push('nongroup');
+        if (u.lang && !(cfg.langs[v] && cfg.langs[v].has(u.lang))) out.push('lang');
+        if (u.photo && cfg.photo.size && !cfg.photo.has(v)) out.push('photo');
+        return out;
+      };
+      cfg.cost = (u, v) => {
+        if (v === u.pin || v === u.req) return 0;
+        const f = Math.max(1, u.drives) / 4;
+        let c2 = 0;
+        if (!u.tauk) c2 += w.rating * RATING_COST[rating[v]] * f;
+        cfg.broken(u, v).forEach(id => { c2 += w[id] * f; });
+        if (u.tauk && G[v].home === 1) c2 += (w.tauck / 50) * G[v].taukBF;
+        return c2;
+      };
+    }
+    return { input, settings, guides, units, bookingInfo, status, adjId, adjLabel, NS, days, monthStart, C, gv, allRules, live, hits, matches, blocks, ruleCost, missCost, cfg };
   }
 
   // ---------- model ----------
@@ -292,8 +375,9 @@
         if (u.pin && v !== u.pin) c += W.pin;
         if (u.req && v !== u.req) c += W.req;
         if (u.prev && v !== u.prev) c += W.keep;
-        if (u.tauk) c += W.taukBF * g.taukBF;
+        if (u.tauk && !P.cfg) c += W.taukBF * g.taukBF;
         c += P.ruleCost(u, v);
+        if (P.cfg) c += P.cfg.cost(u, v);
         if (c) obj.push(fmt(c, x));
         for (let t = u.sc; t <= u.ec; t++) { const k = v + '|' + t + '|' + u.lodge; (cover[k] = cover[k] || []).push(u); }
       });
@@ -319,18 +403,37 @@
       maxMeta.push({ v: +v, n: +r.n, slack: r.strength === 'prefer' ? 'sm' + r.i + '_' + v : null });
       cons.push(line('m' + r.i + '_' + v, terms, '<= ' + (+r.n)));
     }));
-    // Tauk fairness among Bush Lodge guides
-    const tk = {};
+    // Tauk fairness among Bush Lodge guides (rule tabs: counted per group, weighted by the tab's place)
+    const tk = {}, perTrip = !!P.cfg, tqMeta = [];
     P.units.forEach(u => { if (u.tauk) u.cands.forEach(v => { if (G[v].home === 1) (tk[v] = tk[v] || []).push(u); }); });
-    if (Object.keys(tk).length) {
-      Object.keys(tk).forEach(v => cons.push(line('t' + v, tk[v].map(u => fmt(u.drives || 1, 'x' + u.id + '_' + v)).concat([' - Tmax']), '<= ' + (-G[v].taukBF))));
-      obj.push(fmt(W.taukMax, 'Tmax'));
+    const tW = P.cfg ? P.cfg.w.tauck : W.taukMax;
+    if (Object.keys(tk).length && tW > 0) {
+      Object.keys(tk).forEach(v => cons.push(line('t' + v, tk[v].map(u => fmt(perTrip ? 1 : (u.drives || 1), 'x' + u.id + '_' + v)).concat([' - Tmax']), '<= ' + (-G[v].taukBF))));
+      obj.push(fmt(tW, 'Tmax'));
+      // rule tabs: each extra Tauck group costs more the more a guide already has, so the counts even out (not just the highest)
+      if (perTrip) Object.keys(tk).forEach(v => {
+        const bf = G[v].taukBF, top = bf + Math.min(tk[v].length, 8);
+        for (let k = Math.max(1, bf); k <= top; k++) {
+          const s = 'tq' + v + '_' + k; slacks.push(s); obj.push(fmt(+(tW / 10).toFixed(4), s)); tqMeta.push([s, +v, k]);
+          cons.push(line('q' + v + '_' + k, tk[v].map(u => ' + x' + u.id + '_' + v).concat([' - ' + s]), '<= ' + (k - bf)));
+        }
+      });
+    }
+    // Earth Lodge Ranger fairness: spread Earth Lodge drives evenly over the listed rangers
+    const er = {};
+    if (P.cfg && P.cfg.earth.size && P.cfg.w.earth > 0) {
+      P.units.forEach(u => { if (u.lodge === 2) u.cands.forEach(v => { if (P.cfg.earth.has(v)) (er[v] = er[v] || []).push(u); }); });
+      if (Object.keys(er).length) {
+        Object.keys(er).forEach(v => cons.push(line('e' + v, er[v].map(u => fmt(Math.max(1, u.drives), 'x' + u.id + '_' + v)).concat([' - Emax']), '<= 0')));
+        obj.push(fmt(+(P.cfg.w.earth / 40).toFixed(4), 'Emax'));
+      }
     }
     if (opts.maxHolds !== undefined && hNames.length) cons.push(line('hc', hNames.map(h => ' + ' + h), '<= ' + opts.maxHolds));
     const objective = opts.holdOnly ? hNames.map(h => ' + ' + h) : obj;
     const lp = 'Minimize\n obj:' + wrap(objective.length ? objective : [' + Dmax']) + '\nSubject To\n' + cons.join('\n') +
-      '\nBounds\n Dmax >= 0\n Tmax >= 0\n' + slacks.map(s => ' ' + s + ' >= 0\n').join('') + 'Binary\n ' + wrap(bins.map(b => ' ' + b)) + '\nEnd\n';
-    return { lp, nVars: bins.length + 2, nCons: cons.length, xNames, hNames, zMeta, maxMeta, tkMeta: Object.keys(tk).map(v => ({ v: +v, bf: G[v].taukBF })) };
+      '\nBounds\n Dmax >= 0\n Tmax >= 0\n Emax >= 0\n' + slacks.map(s => ' ' + s + ' >= 0\n').join('') + 'Binary\n ' + wrap(bins.map(b => ' ' + b)) + '\nEnd\n';
+    return { lp, nVars: bins.length + 3, nCons: cons.length, xNames, hNames, zMeta, maxMeta, perTrip, tkMeta: Object.keys(tk).map(v => ({ v: +v, bf: G[v].taukBF })),
+      erMeta: Object.keys(er).map(v => +v), tqMeta };
   }
 
   // Starting roster for the solver, from an allocation (e.g. the quick allocation)
@@ -341,7 +444,9 @@
     const per = {};
     M.zMeta.forEach(([z, v, t, l]) => { const on = used[v + '|' + t + '|' + l] ? 1 : 0; s[z] = on; per[v] = (per[v] || 0) + on; });
     s.Dmax = Math.max(0, ...Object.values(per));
-    s.Tmax = Math.max(0, ...M.tkMeta.map(k => k.bf + P.units.filter(u => u.veh === k.v && u.tauk).reduce((a, u) => a + (u.drives || 1), 0)));
+    s.Tmax = Math.max(0, ...M.tkMeta.map(k => k.bf + P.units.filter(u => u.veh === k.v && u.tauk).reduce((a, u) => a + (M.perTrip ? 1 : (u.drives || 1)), 0)));
+    (M.tqMeta || []).forEach(([n, v, k]) => { const t = (P.guides[v - 1].taukBF || 0) + P.units.filter(u => u.veh === v && u.tauk).length; s[n] = Math.max(0, t - k); });
+    s.Emax = Math.max(0, ...(M.erMeta || []).map(v => P.units.filter(u => u.veh === v && u.lodge === 2).reduce((a, u) => a + Math.max(1, u.drives), 0)));
     M.maxMeta.forEach(m => { if (m.slack) s[m.slack] = Math.max(s[m.slack] || 0, (per[m.v] || 0) - m.n); });
     return s;
   }
@@ -447,12 +552,37 @@
     });
     P.live.filter(r => r.type === 'maxDrives').forEach(r => P.guides.forEach(g => { const n = drv[g.v] ? drv[g.v].size : 0; if (P.hits(r, g.v) && g.guide && n > +r.n) issues.push({ level: 'warn', text: g.guide + ' has ' + n + ' drives - rule ' + (r.strength === 'prefer' ? 'bent' : 'broken by pins') + ': ' + describe(r) + '.' }); }));
     P.allRules.filter(r => r.on !== false && r.missing).forEach(r => issues.push({ level: 'input', text: 'Rule ignored - guide not in this workbook: ' + describe(r) + '.' }));
+    if (P.cfg) {
+      const NAMES = {}; TABS.forEach(t => NAMES[t.id] = t.name);
+      // why a better-suited guide did not get a vehicle-load
+      const whyNot = (u, x) => {
+        for (let t = u.sc; t <= u.ec; t++) { const st = P.status[x.v][t]; if (st) return st === 4 ? 'was in training then' : st === 2 ? 'was off then' : 'was on leave then'; }
+        const busy = P.units.find(o => o.veh === x.v && o.s <= u.e && o.e >= u.s);
+        if (busy) return 'was driving ' + busy.b.name;
+        if (!u.cands.includes(x.v)) return 'cannot drive at ' + LODGES[u.lodge - 1];
+        return 'was free, but using them would have broken a more important rule';
+      };
+      P.units.forEach(u => {
+        if (!u.veh) return;
+        const who = u.b.name + ' (' + fmtDay(u.b.arr) + ')', g = G[u.veh];
+        P.cfg.broken(u, u.veh).forEach(id => {
+          if (!P.cfg.w[id]) return;
+          let why = '';
+          if (id === 'earth') why = g.guide + ' is not on the Earth Lodge Ranger list';
+          if (id === 'nongroup') why = g.guide + ' is a non group guide but drives this ' + u.n + '-vehicle group';
+          if (id === 'lang') { const sp = P.guides.filter(x => P.cfg.langs[x.v] && P.cfg.langs[x.v].has(u.lang)); why = 'needs ' + u.lang + ' but ' + g.guide + ' does not speak it' + (sp.length ? ' (' + sp.map(x => x.guide + ' ' + whyNot(u, x)).join('; ') + ')' : ' (no guide is listed for ' + u.lang + ')'); }
+          if (id === 'photo') { const pg = P.guides.filter(x => P.cfg.photo.has(x.v)); why = 'photographic guests, but ' + g.guide + ' is not on the Photographic list (' + pg.map(x => x.guide + ' ' + whyNot(u, x)).join('; ') + ')'; }
+          issues.push({ level: 'warn', unit: u, text: who + ' - rule ' + P.cfg.pos(id) + ' "' + NAMES[id] + '" broken: ' + why + '.' });
+        });
+        if (P.cfg.w.rating && !u.tauk && P.cfg.rating[u.veh] === 4 && u.veh !== u.pin && u.veh !== u.req) issues.push({ level: 'info', unit: u, text: who + ' - rating 4 (last resort) guide ' + g.guide + ' used.' });
+      });
+    }
     P.bookingInfo.forEach(i => { if (i.problem && i.problem !== 'Outside this month') issues.push({ level: 'input', text: i.b.name + ' (row ' + i.b.row + ') - ' + i.problem + '.' }); });
     // per guide stats
     const stats = P.guides.map(g => {
-      const on = new Set(); let tauk = 0, away = 0;
-      P.units.forEach(u => { if (u.veh === g.v) { for (let t = u.sc; t <= u.ec; t++) on.add(t); if (u.tauk) tauk += u.drives; if (g.home !== u.lodge) away += u.drives; } });
-      return { g, drives: on.size, tauk, taukYTD: g.taukBF + tauk, away };
+      const on = new Set(); let tauk = 0, trips = 0, away = 0, earth = 0;
+      P.units.forEach(u => { if (u.veh === g.v) { for (let t = u.sc; t <= u.ec; t++) on.add(t); if (u.tauk) { tauk += u.drives; trips++; } if (g.home !== u.lodge) away += u.drives; if (u.lodge === 2) earth += u.drives; } });
+      return { g, drives: on.size, tauk, taukTrips: trips, taukYTD: g.taukBF + (P.cfg ? trips : tauk), away, earth };
     });
     const held = P.units.filter(u => !u.veh);
     return { P, lanesNeeded, issues, stats, held, solveInfo,
@@ -477,11 +607,11 @@
       let best = 0, bs = Infinity;
       u.cands.forEach(v => {
         if (!fits(u, v) || (v !== u.pin && !capOk(u, v))) return;
-        let sc = (G[v].home !== u.lodge ? 1e5 : 0) - (v === u.pin ? 1e7 : 0) - (v === u.req ? 1e6 : 0) - (v === u.prev ? 1e3 : 0) + (drives[v] || 0) + (u.tauk ? (G[v].taukBF + (taukSoFar[v] || 0)) * 2000 : 0) + P.ruleCost(u, v);
+        let sc = (G[v].home !== u.lodge ? 1e5 : 0) - (v === u.pin ? 1e7 : 0) - (v === u.req ? 1e6 : 0) - (v === u.prev ? 1e3 : 0) + (drives[v] || 0) + (u.tauk ? (G[v].taukBF + (taukSoFar[v] || 0)) * 2000 : 0) + P.ruleCost(u, v) + (P.cfg ? P.cfg.cost(u, v) : 0);
         if (sc < bs) { bs = sc; best = v; }
       });
       u.veh = best;
-      if (best) { load[best] = load[best] || {}; for (let t = u.sc; t <= u.ec; t++) { const o = load[best][t] || { lodge: u.lodge, w: 0 }; o.w += u.w; load[best][t] = o; } drives[best] = (drives[best] || 0) + u.drives; if (u.tauk) taukSoFar[best] = (taukSoFar[best] || 0) + u.drives; const s = slots[best] = slots[best] || new Set(); for (let t = u.sc; t <= u.ec; t++) s.add(t); }
+      if (best) { load[best] = load[best] || {}; for (let t = u.sc; t <= u.ec; t++) { const o = load[best][t] || { lodge: u.lodge, w: 0 }; o.w += u.w; load[best][t] = o; } drives[best] = (drives[best] || 0) + u.drives; if (u.tauk) taukSoFar[best] = (taukSoFar[best] || 0) + (P.cfg ? 1 : u.drives); const s = slots[best] = slots[best] || new Set(); for (let t = u.sc; t <= u.ec; t++) s.add(t); }
     });
     return finish(P, { status: 'Quick allocation', time: 0 });
   }
@@ -631,6 +761,6 @@
 
   function allocationMap(R) { const m = {}; R.P.units.forEach(u => { if (u.veh) m[u.key] = R.P.guides[u.veh - 1].guide; }); return m; }
 
-  const api = { LODGES, LODGE_RGB, STATUS_RGB, WEIGHTS, readWorkbook, prepare, buildLP, interpret, greedy, verify, layout, exportWorkbook, allocationMap, fmtDay, describe, ruleGuides, startValues, solveWithHighs, solveTwoStep, readBook, gridSheet, prevFromBookings, optimisedColumn, rulesToRows, rulesFromRows, phoneRows, RULE_COLS };
+  const api = { LODGES, LODGE_RGB, STATUS_RGB, WEIGHTS, readWorkbook, prepare, buildLP, interpret, greedy, verify, layout, exportWorkbook, allocationMap, fmtDay, describe, ruleGuides, startValues, solveWithHighs, solveTwoStep, TABS, LANGUAGES, TIER_WEIGHTS, defaultConfig, normConfig, configToRows, configFromRows, readBook, gridSheet, prevFromBookings, optimisedColumn, rulesToRows, rulesFromRows, phoneRows, RULE_COLS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RosterEngine = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -241,7 +241,10 @@
   const isTauck = (name, kw) => { const n = name.toLowerCase(); return /tau(c)?k/.test(n) || (!!kw && n.includes(kw)); };
 
   // ---------- preparation ----------
-  function prepare(input, prev, rulesIn, configIn) {
+  // opts: { keep: true/false (prefer last guide for future bookings), today: day number (bookings arriving on or before it are locked) }
+  function prepare(input, prev, rulesIn, configIn, opts) {
+    opts = opts || {};
+    const keep = opts.keep !== false, today = (opts.today === undefined || opts.today === null) ? null : opts.today;
     const { monthStart, settings, bookings, leave } = input;
     // Tauck groups driven earlier this year: kept with the rule tabs (falls back to the Guides sheet in older workbooks)
     const bfIn = (configIn && configIn.tauckBF) || {};
@@ -306,7 +309,11 @@
           lang: LANGUAGES.find(l => l.toLowerCase() === (b.language || '').trim().toLowerCase()) || '', photo: !!b.photo,
           key: [b.name.toLowerCase(), b.arr, b.lodge, k].join('|') };
         u.drives = Math.max(0, u.ec - u.sc + 1);
-        u.prev = prev && prev[u.key] ? gv(prev[u.key]) : 0;
+        const was = prev && prev[u.key] ? gv(prev[u.key]) : 0;
+        u.prev = keep ? was : 0;
+        // a booking that has started (arrived on or before today) stays with the guide it already has
+        u.locked = !!(was && today !== null && b.arr <= today && !u.pin);
+        if (u.locked) u.pin = was;
         u.label = b.name + (b.excl ? ' (E)' : ' (' + pax + ')') + (b.prov ? ' *prov' : '') + (b.req ? ' Req' : '');
         units.push(u); info.units.push(u);
       }
@@ -540,8 +547,9 @@
         issues.push({ level: 'hold', unit: u, text: who + ' - no guide free' + (u.n > 1 ? ' for vehicle ' + u.k + ' of ' + u.n : '') + '.',
           fix: ideas.length ? 'Would fit if one of these came in: ' + ideas.slice(0, 4).join(', ') + '.' : 'Every suitable guide is driving or in training. Consider raising the vehicle limit or a relief guide.' });
       } else {
-        if (u.pin && u.veh !== u.pin) issues.push({ level: 'warn', unit: u, text: who + ' - pinned to ' + G[u.pin].guide + ' but that clashes; moved to ' + G[u.veh].guide + '.' });
-        if (u.pin && u.veh === u.pin) { for (let t = u.sc; t <= u.ec; t++) if (P.status[u.veh][t] > 0) { issues.push({ level: 'warn', unit: u, text: who + ' - pinned to ' + G[u.veh].guide + ' who is unavailable on part of the stay.' }); break; } }
+        const fixedAs = u.locked ? 'already under way with ' : 'pinned to ';
+        if (u.pin && u.veh !== u.pin) issues.push({ level: 'warn', unit: u, text: who + ' - ' + fixedAs + G[u.pin].guide + ' but that clashes; moved to ' + G[u.veh].guide + '.' });
+        if (u.pin && u.veh === u.pin) { for (let t = u.sc; t <= u.ec; t++) if (P.status[u.veh][t] > 0) { issues.push({ level: 'warn', unit: u, text: who + ' - ' + fixedAs + G[u.veh].guide + ', who is marked unavailable on part of the stay (check the Leave sheet).' }); break; } }
         if (u.req && u.veh !== u.req) issues.push({ level: 'warn', unit: u, text: who + ' - requested ' + G[u.req].guide + (u.tauk && G[u.req].home !== 1 ? ', but only Bush Lodge guides drive Tauck' : ', who is not free') + '; given to ' + G[u.veh].guide + '.' });
         if ((lanesNeeded[u.veh] || 0) > 6 && u.lane > 6) issues.push({ level: 'warn', unit: u, text: who + ' - more than 6 parties at once on ' + G[u.veh].guide + '.' });
       }
@@ -592,7 +600,7 @@
     });
     const held = P.units.filter(u => !u.veh);
     return { P, lanesNeeded, issues, stats, held, solveInfo,
-      summary: { bookings: P.bookingInfo.filter(i => i.units.length).length, units: P.units.length, allocated: P.units.length - held.length,
+      summary: { locked: P.units.filter(u => u.locked).length, bookings: P.bookingInfo.filter(i => i.units.length).length, units: P.units.length, allocated: P.units.length - held.length,
         hold: held.length, reqMet: P.units.filter(u => u.req && u.veh === u.req).length, reqTotal: P.units.filter(u => u.req).length,
         fillIns: P.units.filter(u => u.veh && G[u.veh].home !== u.lodge).length } };
   }

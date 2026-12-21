@@ -86,7 +86,8 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   <button class="go" id="run" disabled>Optimise</button>
   <div class="opts">
     <label>Search time <select id="limit"><option value="30">30 s</option><option value="60" selected>1 min</option><option value="120">2 min</option><option value="300">5 min</option></select></label>
-    <label><input type="checkbox" id="keep" checked> Keep guests with their last guide where possible</label>
+    <label><input type="checkbox" id="keep" checked> Keep future guests with their last guide where possible</label>
+    <div class="muted" id="today"></div>
     <label><input type="checkbox" id="wPhone" checked> Write the Phone view sheet</label>
   </div>
   <div id="clock" aria-live="polite"></div>
@@ -178,7 +179,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
     if (solving) { if (worker) { worker.terminate(); worker = null; } stop(); $('clock').textContent = 'Stopped - nothing was changed in the workbook.'; return; }
     $('clock').textContent = 'Reading the workbook…';
     if (!(await refresh())) return;
-    const prev = $('keep').checked ? E.prevFromBookings(input) : null, conf = JSON.parse(JSON.stringify(cfg));
+    const prev = E.prevFromBookings(input), conf = JSON.parse(JSON.stringify(cfg)), opts = { keep: $('keep').checked, today: todayDay() };
     const limit = +$('limit').value, t0 = Date.now(); let step = 'Starting';
     solving = true; $('run').textContent = 'Stop';
     const tick = () => { $('clock').textContent = step + '… ' + Math.round((Date.now() - t0) / 1000) + ' s of up to ' + limit + ' s'; };
@@ -191,7 +192,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
       if (!solving) return;
       stop();
       if (!d.ok) { fail(d.error); return; }
-      const P = E.prepare(input, prev, [], conf);
+      const P = E.prepare(input, prev, [], conf, opts);
       const status = d.status === 'Optimal' ? 'Best possible roster' : (/time/i.test(d.status) ? 'Good roster (search time ran out)' : 'Roster found');
       R = E.interpret(P, d.chosen, { status, time: d.secs });
       show();
@@ -203,7 +204,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
       }
       catch (err) { $('clock').textContent = 'Could not write to the workbook: ' + (err.message || err); }
     };
-    w.postMessage({ input, rules: [], config: conf, prev, limit });
+    w.postMessage({ input, rules: [], config: conf, prev, limit, opts });
   }
 
   function show() {
@@ -213,7 +214,8 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
     const k = [['Allocated', s.allocated + ' / ' + s.units, s.hold ? '' : 'good'], ['On hold', s.hold, s.hold ? 'bad' : 'good'],
       ['Requests met', s.reqMet + ' / ' + s.reqTotal, ''], ['Rule breaches', bad.length, bad.length ? 'bad' : 'good']];
     $('kpis').innerHTML = k.map(([a, b, c]) => '<div class="kpi ' + c + '"><b>' + esc(b) + '</b><span>' + esc(a) + '</span></div>').join('');
-    $('state').innerHTML = '<strong>' + esc(R.solveInfo.status) + '</strong> in ' + R.solveInfo.time.toFixed(1) + ' s. ' + s.fillIns + ' Bush Lodge fill-ins at other lodges.';
+    $('state').innerHTML = '<strong>' + esc(R.solveInfo.status) + '</strong> in ' + R.solveInfo.time.toFixed(1) + ' s. ' + s.fillIns + ' Bush Lodge fill-ins at other lodges.' +
+      (s.locked ? ' ' + s.locked + ' vehicle-load' + (s.locked > 1 ? 's' : '') + ' already under way kept with their guide.' : '');
     const rank = { hold: 0, warn: 1, info: 2, input: 3 };
     const list = R.issues.slice().sort((a, b) => rank[a.level] - rank[b.level]);
     $('issues').innerHTML = list.length ? list.map(i => '<li class="' + i.level + '">' + esc(i.text) + (i.fix ? '<small>' + esc(i.fix) + '</small>' : '') + '</li>').join('') : '<li>Nothing to look at - every booking fits within the rules.</li>';
@@ -467,6 +469,10 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   tabsEl.addEventListener('dragover', e => { const li = e.target.closest('li.tab'); if (!dragId || !li) return; e.preventDefault(); tabsEl.querySelectorAll('.over').forEach(x => x.classList.remove('over')); li.classList.add('over'); });
   tabsEl.addEventListener('drop', e => { const li = e.target.closest('li.tab'); if (!dragId || !li) return; e.preventDefault(); const to = cfg.order.indexOf(li.dataset.id); const id = dragId; dragId = null; move(id, to); });
   tabsEl.addEventListener('dragend', () => { dragId = null; tabsEl.querySelectorAll('.drag,.over').forEach(x => x.classList.remove('drag', 'over')); });
+
+  // Today on this computer, as a day number. Bookings arriving on or before today keep the guide they already have.
+  function todayDay() { const d = new Date(); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); }
+  (function () { const d = new Date(); $('today').textContent = 'Bookings that have started (arriving on or before today, ' + d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + ') keep the guide they already have.'; })();
 
   // ---------- workbook updates (targeted patches) ----------
   const VKEY = 'RosterAllocatorVersion';

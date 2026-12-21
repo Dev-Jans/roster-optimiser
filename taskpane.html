@@ -140,14 +140,15 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   // ---------- reading the workbook ----------
   async function readWorkbook() {
     return Excel.run(async ctx => {
-      const names = ['Roster', 'Bookings', 'Guides', 'Leave', 'Settings', RULES_SHEET, OLD_RULES_SHEET];
+      const names = ['Roster', 'Bookings', 'Guides', 'Leave', 'Settings', 'Calc', RULES_SHEET, OLD_RULES_SHEET];
       const sheets = names.map(n => ctx.workbook.worksheets.getItemOrNullObject(n));
       sheets.forEach(s => s.load('isNullObject'));
       await ctx.sync();
       const ranges = {};
       names.forEach((n, i) => {
         if (sheets[i].isNullObject) return;
-        const r = n === 'Roster' ? sheets[i].getRange('A1:A3') : sheets[i].getUsedRangeOrNullObject(true);
+        // Calc: only the top, where the combined guide list sits (the rest is large working space)
+        const r = n === 'Roster' ? sheets[i].getRange('A1:A3') : n === 'Calc' ? sheets[i].getRange('A1:FZ70') : sheets[i].getUsedRangeOrNullObject(true);
         r.load('values,rowIndex,columnIndex,isNullObject'); ranges[n] = r;
       });
       await ctx.sync();

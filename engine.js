@@ -91,17 +91,56 @@
       });
       return { hr, map };
     };
-    const G = columns(gd, { idx: ['#', 'no'], vehicle: ['vehicle', 'vehicle code'], guide: ['guide', 'guide name'], tracker: ['tracker'], home: ['home lodge', 'lodge'],
-      active: ['active y n', 'active'], leaveStart: ['leave cycle start', 'leave start'],
-      taukBF: ['tauck trips brought forward', 'tauk trips brought forward', 'tauck brought forward', 'tauk drives brought forward', 'tauk brought forward'] },
-      { idx: 1, vehicle: 2, guide: 3, tracker: 4, home: 5, active: 6, leaveStart: 7, taukBF: 8 });
-    const guides = [];
-    for (let r = G.hr + 1; r <= gd.rowCount; r++) {
-      const g = f => val(gd.getCell(r, G.map[f]));
-      if (typeof g('idx') !== 'number' && !str(g('guide'))) continue;
-      guides.push({ v: guides.length + 1, row: r, vehicle: str(g('vehicle')), guide: str(g('guide')), tracker: str(g('tracker')),
-        home: Math.max(1, LODGES.indexOf(str(g('home'))) + 1), active: !/^n/i.test(str(g('active'))),
-        leaveStart: toDay(g('leaveStart')), taukBF: +g('taukBF') || 0 });
+    // Guides: newer workbooks keep one "Combined guide list" on the Calc sheet (built from the lodge blocks on Guides,
+    // one row per Roster block). Older workbooks have a single team table on the Guides sheet.
+    const GF = { idx: ['#', 'no'], vehicle: ['vehicle', 'vehicle code'], guide: ['guide', 'guide name'], tracker: ['tracker'], home: ['home lodge', 'lodge'],
+      active: ['guide active y n', 'active y n', 'active'], leaveStart: ['leave cycle start guide', 'leave cycle start', 'leave start'],
+      taukBF: ['tauck trips brought forward', 'tauk trips brought forward', 'tauck brought forward', 'tauk drives brought forward', 'tauk brought forward'] };
+    const pick = (heads, fields) => {   // header names -> columns (exact names first, then "starts with")
+      const map = {}, used = new Set();
+      Object.keys(fields).forEach(f => {
+        let col = 0;
+        for (const a of fields[f]) { col = heads.findIndex((h, c) => c > 0 && !used.has(c) && h === a); if (col > 0) break; }
+        if (col <= 0) for (const a of fields[f]) { col = heads.findIndex((h, c) => c > 0 && !used.has(c) && h && h.startsWith(a + ' ')); if (col > 0) break; }
+        map[f] = col > 0 ? col : 0; if (col > 0) used.add(col);
+      });
+      return map;
+    };
+    const readGuides = (sh, hr, map, firstRow, lastRow) => {
+      const out = [];
+      for (let r = firstRow; r <= lastRow; r++) {
+        const g = f => map[f] ? val(sh.getCell(r, map[f])) : null;
+        const name = str(g('guide')), veh = str(g('vehicle'));
+        if (!name && !veh) continue;
+        if (!name && map.idx && typeof g('idx') !== 'number') continue;   // notes under the table, not a vehicle
+        if (/^(guide|guide name|name)$/i.test(name)) continue;    // a header, not a guide
+        out.push({ v: out.length + 1, row: r, vehicle: veh, guide: name, tracker: str(g('tracker')),
+          home: Math.max(1, LODGES.indexOf(str(g('home'))) + 1), active: !/^n/i.test(str(g('active'))),
+          leaveStart: toDay(g('leaveStart')), taukBF: +g('taukBF') || 0 });
+      }
+      return out;
+    };
+    let guides = null, guidesSource = 'Guides', G = { hr: 0, map: {} };
+    const calc = getSheet('Calc');
+    if (calc) {
+      let at = null;
+      for (let r = 1; r <= Math.min(calc.rowCount, 10) && !at; r++) for (let c = 1; c <= 160; c++) { if (/^combined guide list/i.test(str(val(calc.getCell(r, c))))) { at = { r, c }; break; } }
+      if (at) {
+        for (let hr = at.r; hr <= at.r + 3; hr++) {
+          const heads = []; for (let c = at.c; c <= at.c + 14; c++) heads[c] = norm(val(calc.getCell(hr, c)));
+          const map = pick(heads, GF);
+          if (!map.guide || !map.vehicle) continue;
+          map.taukBF = 0;    // the list's "Tauck's Driven To Date" is this month's count; earlier Tauck groups come from the Tauck tab
+          const list = readGuides(calc, hr, map, hr + 1, Math.min(calc.rowCount, hr + 60));
+          if (list.length) { guides = list; guidesSource = 'Calc'; G = { hr, map }; }
+          break;
+        }
+      }
+    }
+    if (!guides) {
+      G = columns(gd, GF, { idx: 1, vehicle: 2, guide: 3, tracker: 4, home: 5, active: 6, leaveStart: 7, taukBF: 0 });
+      if (G.map.taukBF && !/brought forward/.test(norm(val(gd.getCell(G.hr, G.map.taukBF))))) G.map.taukBF = 0;
+      guides = readGuides(gd, G.hr, G.map, G.hr + 1, gd.rowCount);
     }
     const Bc = columns(bk, { name: ['guest booking name', 'booking name', 'guest name', 'booking', 'name'], pax: ['guests', 'pax', 'no of guests', 'number of guests'],
       lodge: ['lodge'], arr: ['arrival date', 'arrival', 'arrive'], dep: ['departure date', 'departure', 'depart'], excl: ['exclusive'], group: ['group split over vehicles', 'group'],
@@ -129,7 +168,7 @@
       leave.push({ id: leave.length + 1, guide, code: TYPES[type], from, fromPM: /^p/i.test(str(g('fromS'))), to: to === null ? from : to, toAM: /^a/i.test(str(g('toS'))), label: str(g('label')) });
     }
     return { monthStart, settings, guides, bookings, leave, layout: { bookingsHeaderRow: Bc.hr, optimisedCol: Bc.map.optimised || 0, bookingsLastCol: Math.max(...Object.values(Bc.map)),
-      guidesHeaderRow: G.hr, taukBFCol: G.map.taukBF || 0 } };
+      guidesHeaderRow: G.hr, taukBFCol: G.map.taukBF || 0, guidesSource } };
   }
 
   // Last allocation, as written in the Bookings "Optimised guide(s)" column

@@ -62,6 +62,12 @@ table.g td:first-child,table.g th:first-child{text-align:left}
 .seg input:checked+span{background:var(--navy);color:#fff}
 .seg input:focus-visible+span{outline:2px solid #4fc1c6}
 .dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:0}
+.tab.final{margin-top:6px;border-style:dashed}
+.num.last{width:auto;padding:0 7px;border-radius:11px;background:var(--mute)}
+.rladd{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.rladd select,.rladd input{min-height:28px;border:1px solid var(--line);border-radius:6px;padding:0 6px;font:inherit;font-size:12px}
+.rladd input{width:56px}
+table.g button.rm{min-height:24px;padding:0 8px;font-size:12px}
 input.bf{width:52px;min-height:26px;border:1px solid var(--line);border-radius:4px;text-align:center}
 #legacy{font-size:12px;color:#8a5a00;background:#fff4d6;border-radius:6px;padding:6px 8px;margin-top:6px}
 .muted{color:var(--mute);font-size:12px}
@@ -117,6 +123,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   <p class="muted" style="margin:0">Drag a rule (or use the arrows) to set its importance: top is most important. Every guest is allocated first; if they can't all fit, the bottom rule is broken first. Saved in the workbook on the "Allocator Rules" sheet.</p>
   <div id="legacy" hidden></div>
   <ol class="tabs" id="tabs"></ol>
+  <div class="tab final" id="rl"></div>
 </section>
 
 <script src="engine.js"></script>
@@ -203,11 +210,12 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
       if (!d.ok) { fail(d.error); return; }
       const P = E.prepare(input, prev, [], conf, opts);
       const status = d.status === 'Optimal' ? 'Best possible roster' : (/time/i.test(d.status) ? 'Good roster (search time ran out)' : 'Roster found');
-      R = E.interpret(P, d.chosen, { status, time: d.secs });
+      R = E.interpret(P, d.chosen, { status, time: d.secs, realloc: d.realloc || [] });
       show();
       $('clock').textContent = 'Writing to the workbook…';
       try {
         const mode = await writeResults(R);
+        countDown(d.realloc || [], opts.today);
         $('clock').textContent = mode === 'old' ? 'Done. This workbook\'s Roster can\'t follow the Roster Allocator, so the result is on the "Optimised Roster" sheet - switch to the latest Driver Roster Auto workbook to have one roster. Save the file to keep it.'
           : 'Done - the Roster sheet now shows the optimised roster. Save the file to keep it.';
       }
@@ -450,7 +458,72 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
         '<button type="button" class="mv dn" aria-label="Move ' + esc(t.name) + ' down"' + (i === cfg.order.length - 1 ? ' disabled' : '') + '>&#8595;</button></div>' +
         '<div class="tb"' + (isOpen ? '' : ' hidden') + '>' + (isOpen ? body(id) : '') + '</div></li>';
     }).join('');
+    drawRealloc();
   }
+  // ---------- final step: Reallocate guests (always last, not reorderable) ----------
+  const RL_INFO = 'The very last step, after every guest has been allocated and every rule above has been applied. For each guide listed, guests allocated to them are moved to other guides, earliest booking first. Each guest moved takes 1 off "Left"; when Left reaches 0 the guide comes off the list. A guest is only moved if another guide can take them without anyone going on hold and without breaking any rule above, a request or a pin. Bookings already under way are never moved. Anything that can\'t be moved is tried again the next time you optimise. While a guide is listed they are also not given new guests unless the rules need it.';
+  function rlSummary() {
+    const g = Object.keys(cfg.realloc || {}); if (!g.length) return 'Nobody listed';
+    const left = g.reduce((a, n) => a + (+cfg.realloc[n].left || 0), 0);
+    return g.length + ' guide' + (g.length > 1 ? 's' : '') + ' listed, ' + left + ' guest' + (left === 1 ? '' : 's') + ' left to move';
+  }
+  function drawRealloc() {
+    cfg.realloc = cfg.realloc || {}; cfg.reallocMoved = cfg.reallocMoved || {};
+    const on = cfg.on.realloc !== false, isOpen = open.has('realloc'), name = E.REALLOC.name;
+    let b = '';
+    if (isOpen) {
+      b = '<p>' + esc(RL_INFO) + '</p>';
+      const names = Object.keys(cfg.realloc).sort();
+      b += names.length ? '<table class="g"><tr><th>Guide</th><th>Total</th><th>Left</th><th></th></tr>' + names.map(n => { const r = cfg.realloc[n];
+        return '<tr><td>' + esc(n) + '</td><td><input class="bf" type="number" min="1" step="1" data-rt="' + esc(n) + '" value="' + r.total + '" aria-label="Total guests to move away from ' + esc(n) + '"></td><td><b>' + r.left + '</b></td>' +
+          '<td><button type="button" class="rm" data-rm="' + esc(n) + '" aria-label="Take ' + esc(n) + ' off the list">Remove</button></td></tr>'; }).join('') + '</table>' : '<p>Nobody listed yet.</p>';
+      const avail = guides().filter(g => !cfg.realloc[g.guide]);
+      if (input) b += '<div class="rladd"><select id="rlGuide" aria-label="Guide"><option value="">Add a guide…</option>' + avail.map(g => '<option value="' + esc(g.guide) + '">' + esc(g.guide) + '</option>').join('') + '</select>' +
+        '<input id="rlNum" type="number" min="1" step="1" value="1" aria-label="Number of guests to move away"> <button type="button" id="rlAdd">Add</button></div>';
+    }
+    $('rl').className = 'tab final' + (on ? '' : ' off');
+    $('rl').innerHTML = '<div class="th"><span></span><span class="num last">Last</span>' +
+      '<button type="button" class="tname" aria-expanded="' + isOpen + '">' + esc(name) + '<small>' + esc(on ? rlSummary() : 'Off') + '</small></button>' +
+      '<label class="sw"><input type="checkbox" class="on"' + (on ? ' checked' : '') + ' aria-label="' + esc(name) + ' on"> On</label><span></span><span></span></div>' +
+      '<div class="tb"' + (isOpen ? '' : ' hidden') + '>' + b + '</div>';
+  }
+  $('rl').addEventListener('click', e => {
+    if (e.target.closest('.tname')) { open.has('realloc') ? open.delete('realloc') : open.add('realloc'); drawRealloc(); return; }
+    const rm = e.target.closest('[data-rm]'); if (rm) { delete cfg.realloc[rm.dataset.rm]; drawRealloc(); save(); return; }
+    if (e.target.closest('#rlAdd')) {
+      const g = $('rlGuide').value, n = Math.round(+$('rlNum').value) || 0;
+      if (!g || n < 1) return;
+      cfg.realloc[g] = { total: n, left: n }; drawRealloc(); save();
+    }
+  });
+  $('rl').addEventListener('change', e => {
+    const t = e.target;
+    if (t.classList.contains('on')) { if (t.checked) delete cfg.on.realloc; else cfg.on.realloc = false; drawRealloc(); save(); return; }
+    if (t.dataset.rt) {
+      const r = cfg.realloc[t.dataset.rt]; if (!r) return;
+      const done = r.total - r.left, total = Math.max(1, Math.round(+t.value) || 1);
+      r.total = total; r.left = Math.max(0, total - done);
+      if (!r.left) delete cfg.realloc[t.dataset.rt];
+      drawRealloc(); save();
+    }
+  });
+  // After a successful run: take each moved guest off "Left", drop guides that reach 0, remember who was moved.
+  function countDown(results, today) {
+    cfg.realloc = cfg.realloc || {}; cfg.reallocMoved = cfg.reallocMoved || {};
+    results.forEach(r => {
+      const c = cfg.realloc[r.guide];
+      if (c && r.moved.length) { c.left = Math.max(0, c.left - r.moved.length); if (!c.left) delete cfg.realloc[r.guide]; }
+      if (r.moved.length) cfg.reallocMoved[r.guide] = [...new Set((cfg.reallocMoved[r.guide] || []).concat(r.moved.map(m => m.key)))];
+    });
+    // forget moved bookings once they have arrived (they are locked from then on anyway)
+    Object.keys(cfg.reallocMoved).forEach(g => {
+      cfg.reallocMoved[g] = cfg.reallocMoved[g].filter(k => today === null || +String(k).split('|')[1] > today);
+      if (!cfg.reallocMoved[g].length) delete cfg.reallocMoved[g];
+    });
+    save();
+    drawRealloc();
+  }
+
   function move(id, to) {
     const o = cfg.order.filter(x => x !== id); o.splice(Math.max(0, Math.min(o.length, to)), 0, id); cfg.order = o; drawTabs(); save();
   }

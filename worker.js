@@ -19,7 +19,7 @@ self.onmessage = async (e) => {
     const E = self.RosterEngine;
     const P = E.prepare(e.data.input, e.data.prev, e.data.rules, e.data.config, e.data.opts);
     const r = E.solveTwoStep(highs, P, null, e.data.limit, step => self.postMessage({ step }));
-    self.postMessage({ ok: true, chosen: r.chosen, status: r.status, secs: r.secs, nVars: r.nVars });
+    self.postMessage({ ok: true, chosen: r.chosen, realloc: r.realloc, status: r.status, secs: r.secs, nVars: r.nVars });
   } catch (err) {
     self.postMessage({ ok: false, error: String(err && err.message || err) });
   }

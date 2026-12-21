@@ -14,6 +14,7 @@
     pin: 3000000,      // honour "Pin to guide" and bookings already under way (only guests on hold count for more)
     req: 1000000,      // honour "Requested guide" (above every rule tab)
     keep: 300,         // keep a guest with the guide from the last run
+    avoid: 30,         // "Reallocate guests" (below every rule tab): a guide on the list taking a guest they did not have, or taking back one moved away from them
     offHome: 100,      // per drive a Bush Lodge guide spends at another lodge
     taukMax: 2000,     // per Tauk drive of the busiest Tauk guide (year to date) - keeps Tauk even
     taukBF: 2,         // per Tauk drive already done this year by the chosen guide
@@ -201,7 +202,10 @@
   const LANGUAGES = ['French', 'Spanish', 'Afrikaans', 'Russian', 'German', 'Portuguese'];
   const TIER_WEIGHTS = [200000, 40000, 8000, 1600, 320, 64];   // per vehicle-load (about 4 drives), top tab first
   const RATING_COST = { 1: 0, 2: 0.15, 3: 0.4, 4: 1 };          // share of the tab weight for using a guide of each rating
-  function defaultConfig() { return { order: TABS.map(t => t.id), on: {}, rating: {}, earth: [], nongroup: [], lang: {}, photo: [], tauckBF: {} }; }
+  // Final step (not reorderable): guides who should lose a number of guest allocations.
+  // realloc: { guide: { total, left } }; reallocMoved: { guide: [booking keys moved away from them] }
+  const REALLOC = { id: 'realloc', name: 'Reallocate guests', memory: 'Reallocated bookings' };
+  function defaultConfig() { return { order: TABS.map(t => t.id), on: {}, rating: {}, earth: [], nongroup: [], lang: {}, photo: [], tauckBF: {}, realloc: {}, reallocMoved: {} }; }
   function normConfig(c) {
     const d = defaultConfig(); c = Object.assign(d, c || {});
     const known = TABS.map(t => t.id);
@@ -219,6 +223,10 @@
       if (id === 'lang') Object.keys(c.lang).sort().forEach(g => { if ((c.lang[g] || []).length) rows.push([i + 1, name, '', g, c.lang[g].join(', ')]); });
       if (id === 'tauck') Object.keys(c.tauckBF).sort().forEach(g => rows.push([i + 1, name, '', g, +c.tauckBF[g] || 0]));
     });
+    const last = c.order.length + 1;
+    rows.push([last, REALLOC.name, c.on.realloc === false ? 'N' : 'Y', '', '']);
+    Object.keys(c.realloc).sort().forEach(g => { const r = c.realloc[g]; rows.push([last, REALLOC.name, '', g, r.total + ' total, ' + r.left + ' left']); });
+    Object.keys(c.reallocMoved).sort().forEach(g => { if ((c.reallocMoved[g] || []).length) rows.push([last, REALLOC.memory, '', g, c.reallocMoved[g].join('; ')]); });
     return rows;
   }
   function configFromRows(rows) {
@@ -227,7 +235,17 @@
     const byName = {}; TABS.forEach(t => byName[t.name.toLowerCase()] = t.id);
     const ord = [];
     rows.slice(1).forEach(x => {
-      const id = byName[str(x[1]).toLowerCase()]; if (!id) return;
+      const rn = str(x[1]).toLowerCase();
+      if (rn === REALLOC.name.toLowerCase()) {
+        const g = str(x[3]);
+        if (!g) { if (/^n/i.test(str(x[2]))) c.on.realloc = false; return; }
+        const m = str(x[4]).match(/(\d+)\D+(\d+)/) || [0, str(x[4]).match(/\d+/) || 0, null];
+        const total = Math.max(0, Math.round(+m[1]) || 0), left = m[2] === null ? total : Math.min(total, Math.max(0, Math.round(+m[2]) || 0));
+        if (total && left) c.realloc[g] = { total, left };
+        return;
+      }
+      if (rn === REALLOC.memory.toLowerCase()) { const g = str(x[3]); if (g) c.reallocMoved[g] = str(x[4]).split(';').map(s => s.trim()).filter(Boolean); return; }
+      const id = byName[rn]; if (!id) return;
       const guide = str(x[3]), set = str(x[4]);
       if (!guide) { ord.push([+x[0] || 99, id]); if (/^n/i.test(str(x[2]))) c.on[id] = false; return; }
       if (id === 'rating') c.rating[guide] = Math.min(4, Math.max(1, Math.round(+set) || 1));
@@ -310,7 +328,7 @@
           key: [b.name.toLowerCase(), b.arr, b.lodge, k].join('|') };
         u.drives = Math.max(0, u.ec - u.sc + 1);
         const was = prev && prev[u.key] ? gv(prev[u.key]) : 0;
-        u.prev = keep ? was : 0;
+        u.was = was; u.prev = keep ? was : 0;
         // a booking that has started (arrived on or before today) stays with the guide it already has
         u.locked = !!(was && today !== null && b.arr <= today && !u.pin);
         if (u.locked) u.pin = was;
@@ -333,6 +351,11 @@
         u.cands.push(g.v);
       });
     });
+    // bookings the "Reallocate guests" step moved away from a guide stay away (softly) in later runs
+    const movedIn = (configIn && configIn.reallocMoved) || {};
+    Object.keys(movedIn).forEach(n => { const v = gv(n); if (!v) return; const ks = new Set(movedIn[n]); units.forEach(u => { if (ks.has(u.key)) (u.avoid = u.avoid || new Set()).add(v); }); });
+    const reallocIn = configIn && configIn.on && configIn.on.realloc === false ? {} : ((configIn && configIn.realloc) || {});
+    const realloc = Object.keys(reallocIn).map(n => ({ guide: n, v: gv(n), left: Math.max(0, Math.round(+reallocIn[n].left) || 0) })).filter(r => r.v && r.left > 0);
     const missCost = u => live.reduce((a, r) => a + (r.type === 'prefer' && matches(r, u.b) ? 3000 : 0), 0);
     // ordered rule tabs
     let cfg = null;
@@ -363,7 +386,7 @@
         return c2;
       };
     }
-    return { input, settings, guides, units, bookingInfo, status, adjId, adjLabel, NS, days, monthStart, C, gv, allRules, live, hits, matches, blocks, ruleCost, missCost, cfg };
+    return { input, settings, guides, units, bookingInfo, status, adjId, adjLabel, NS, days, monthStart, C, gv, allRules, live, hits, matches, blocks, ruleCost, missCost, cfg, realloc, reallocV: new Set(realloc.map(r => r.v)), today };
   }
 
   // ---------- costs shared by the model and the clean-up pass ----------
@@ -374,6 +397,7 @@
     if (u.pin && v !== u.pin) c += W.pin;
     if (u.req && v !== u.req) c += W.req;
     if (u.prev && v !== u.prev) c += W.keep;
+    if (v !== u.pin && v !== u.req && ((u.avoid && u.avoid.has(v)) || (P.reallocV && P.reallocV.has(v) && u.was !== v))) c += W.avoid;
     if (u.tauk && !P.cfg) c += W.taukBF * g.taukBF;
     c += P.ruleCost(u, v);
     if (P.cfg) c += P.cfg.cost(u, v);
@@ -414,6 +438,81 @@
       if (!changed) break;
     }
     return moved;
+  }
+
+  // ---------- final step: Reallocate guests ----------
+  // Moves up to "left" vehicle-loads away from each listed guide, after the roster has been optimised.
+  // A move is only made when it fits (nobody goes on hold, no clash, no capacity or lodge breach) and it breaks
+  // no rule tab, request or pin that the guest's current allocation keeps. Bookings already under way never move.
+  // If the guide that would take it is full, one of their bookings may be passed on to a third guide (same tests).
+  function reallocate(P, W) {
+    const out = [];
+    if (!P.realloc || !P.realloc.length) return out;
+    W = Object.assign({}, WEIGHTS, W || {});
+    const G = {}; P.guides.forEach(g => G[g.v] = g);
+    const occ = {};
+    const add = (u, v) => { for (let t = u.sc; t <= u.ec; t++) { const m = occ[v] = occ[v] || {}; (m[t] = m[t] || []).push(u); } };
+    const rem = (u, v) => { for (let t = u.sc; t <= u.ec; t++) { const a = occ[v][t]; a.splice(a.indexOf(u), 1); } };
+    P.units.forEach(u => { if (u.veh) add(u, u.veh); });
+    const capped = new Set(); P.live.filter(r => r.type === 'maxDrives' && r.strength !== 'prefer').forEach(r => P.guides.forEach(g => { if (P.hits(r, g.v)) capped.add(g.v); }));
+    const fits = (u, v) => {
+      if (capped.has(v)) return false;
+      for (let t = u.sc; t <= u.ec; t++) {
+        const on = (occ[v] && occ[v][t]) || [];
+        if (!on.length) continue;
+        if (u.own || on.some(o => o.own || o.lodge !== u.lodge)) return false;
+        if (on.reduce((a, o) => a + o.w, 0) + u.w > P.C) return false;
+      }
+      return true;
+    };
+    const losing = new Set(P.realloc.map(r => r.v));
+    const brokenIds = (u, v) => P.cfg ? P.cfg.broken(u, v).filter(id => P.cfg.w[id]) : [];
+    // may u leave guide `from` for guide v without making anything worse (apart from the guest changing guide)?
+    const allowed = (u, from, v) => {
+      if (v === from || losing.has(v) || !u.cands.includes(v)) return false;
+      if (u.avoid && u.avoid.has(v)) return false;
+      if (u.req && u.req === from) return false;
+      if (G[v].home !== u.lodge && G[from].home === u.lodge) return false;           // no new fill-in away from home
+      const was = brokenIds(u, from); if (brokenIds(u, v).some(id => !was.includes(id))) return false;
+      if (P.cfg && P.cfg.w.rating && !u.tauk && P.cfg.rating[v] === 4 && P.cfg.rating[from] !== 4) return false;
+      if (P.ruleCost(u, v) > P.ruleCost(u, from)) return false;
+      return true;
+    };
+    const movable = u => u.veh && !u.locked && !u.pin;
+    P.realloc.forEach(r => {
+      const res = { guide: r.guide, v: r.v, wanted: r.left, moved: [], passedOn: [] };
+      const list = P.units.filter(u => u.veh === r.v && movable(u) && u.req !== r.v).sort((a, b) => a.s - b.s || a.id - b.id);
+      for (const u of list) {
+        if (res.moved.length >= r.left) break;
+        rem(u, r.v);
+        // 1. straight to a free, suitable guide (cheapest first)
+        const direct = u.cands.filter(v => allowed(u, r.v, v) && fits(u, v)).sort((a, b) => xCost(P, W, G, u, a) - xCost(P, W, G, u, b) || a - b);
+        let done = false;
+        if (direct.length) { u.veh = direct[0]; add(u, u.veh); done = true; }
+        // 2. or pass one of that guide's bookings on to a third guide
+        if (!done) {
+          const vs = u.cands.filter(v => allowed(u, r.v, v)).sort((a, b) => xCost(P, W, G, u, a) - xCost(P, W, G, u, b) || a - b);
+          for (const v of vs) {
+            const block = P.units.filter(o => o.veh === v && o.sc <= u.ec && o.ec >= u.sc);
+            if (block.length !== 1 || !movable(block[0])) continue;
+            const w = block[0];
+            if (w.req === v) continue;
+            rem(w, v);
+            if (!fits(u, v)) { add(w, v); continue; }
+            add(u, v);
+            const zs = w.cands.filter(z => z !== r.v && allowed(w, v, z) && fits(w, z)).sort((a, b) => xCost(P, W, G, w, a) - xCost(P, W, G, w, b) || a - b);
+            if (!zs.length) { rem(u, v); add(w, v); continue; }
+            w.veh = zs[0]; add(w, w.veh); u.veh = v; done = true;
+            res.passedOn.push({ key: w.key, name: w.b.name, arr: w.b.arr, from: G[v].guide, to: G[w.veh].guide });
+            break;
+          }
+        }
+        if (done) res.moved.push({ key: u.key, name: u.b.name, arr: u.b.arr, to: G[u.veh].guide });
+        else add(u, r.v);
+      }
+      out.push(res);
+    });
+    return out;
   }
 
   // ---------- model ----------
@@ -544,8 +643,10 @@
     steps.push(r2.status);
     if (r2.chosen.length && valid(r2.chosen)) apply(r2.chosen); else P.units.forEach((u, i) => u.veh = best[i]);
     improve(P, W);
+    if (P.realloc && P.realloc.length && onStep) onStep('Reallocating guests');
+    const realloc = reallocate(P, W);
     const chosen = []; P.units.forEach(u => { if (u.veh) chosen.push('x' + u.id + '_' + u.veh); });
-    return { chosen, status: r2.code === 7 ? 'Optimal' : (r2.code === 13 ? 'Time limit reached' : steps.join(' / ')), secs: (Date.now() - t0) / 1000, nVars: M2.nVars };
+    return { chosen, realloc, status: r2.code === 7 ? 'Optimal' : (r2.code === 13 ? 'Time limit reached' : steps.join(' / ')), secs: (Date.now() - t0) / 1000, nVars: M2.nVars };
   }
 
   // ---------- interpretation ----------
@@ -633,6 +734,13 @@
         if (P.cfg.w.rating && !u.tauk && P.cfg.rating[u.veh] === 4 && u.veh !== u.pin && u.veh !== u.req) issues.push({ level: 'info', unit: u, text: who + ' - rating 4 (last resort) guide ' + g.guide + ' used.' });
       });
     }
+    ((solveInfo && solveInfo.realloc) || []).forEach(r => {
+      const n = r.moved.length, left = r.wanted - n;
+      const list = r.moved.map(m => m.name + ' (' + fmtDay(m.arr) + ') to ' + m.to).join('; ');
+      const passed = r.passedOn.length ? ' To make room, ' + r.passedOn.map(m => m.name + ' (' + fmtDay(m.arr) + ') went from ' + m.from + ' to ' + m.to).join('; ') + '.' : '';
+      issues.push({ level: 'info', text: 'Reallocate guests: ' + n + ' of ' + r.wanted + ' moved away from ' + r.guide + (n ? ' - ' + list + '.' : '.') + passed,
+        fix: left > 0 ? left + ' still to go: no other guide could take ' + (left > 1 ? 'them' : 'it') + ' without breaking a rule or putting someone on hold. It will try again next time you optimise.' : r.guide + ' is done and comes off the list.' });
+    });
     P.bookingInfo.forEach(i => { if (i.problem && i.problem !== 'Outside this month') issues.push({ level: 'input', text: i.b.name + ' (row ' + i.b.row + ') - ' + i.problem + '.' }); });
     // per guide stats
     const stats = P.guides.map(g => {
@@ -818,6 +926,6 @@
 
   function allocationMap(R) { const m = {}; R.P.units.forEach(u => { if (u.veh) m[u.key] = R.P.guides[u.veh - 1].guide; }); return m; }
 
-  const api = { LODGES, LODGE_RGB, STATUS_RGB, WEIGHTS, readWorkbook, prepare, buildLP, interpret, greedy, verify, layout, exportWorkbook, allocationMap, fmtDay, describe, ruleGuides, startValues, solveWithHighs, solveTwoStep, improve, TABS, LANGUAGES, TIER_WEIGHTS, defaultConfig, normConfig, configToRows, configFromRows, readBook, gridSheet, prevFromBookings, optimisedColumn, rulesToRows, rulesFromRows, phoneRows, RULE_COLS };
+  const api = { LODGES, LODGE_RGB, STATUS_RGB, WEIGHTS, readWorkbook, prepare, buildLP, interpret, greedy, verify, layout, exportWorkbook, allocationMap, fmtDay, describe, ruleGuides, startValues, solveWithHighs, solveTwoStep, improve, reallocate, REALLOC, TABS, LANGUAGES, TIER_WEIGHTS, defaultConfig, normConfig, configToRows, configFromRows, readBook, gridSheet, prevFromBookings, optimisedColumn, rulesToRows, rulesFromRows, phoneRows, RULE_COLS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RosterEngine = api;
 })(typeof self !== 'undefined' ? self : this);

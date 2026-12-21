@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roster optimiser - install in Excel</title>
+<title>Roster Allocator - install in Excel</title>
 <style>
 body{margin:0;background:#f4f5f9;color:#141821;font:16px/1.55 -apple-system,"Segoe UI",system-ui,sans-serif}
 header{background:#0b1433;color:#fff;padding:28px 20px}
@@ -20,7 +20,7 @@ button{min-height:48px;padding:0 24px;border-radius:10px;border:0;background:#f7
 </head>
 <body>
 <header>
-  <h1>Roster optimiser for Excel</h1>
+  <h1>Roster Allocator for Excel</h1>
   <p>Install it once and it opens as a panel inside Excel, beside your roster workbook.</p>
 </header>
 <main>
@@ -37,13 +37,13 @@ button{min-height:48px;padding:0 24px;border-radius:10px;border:0;background:#f7
     <li>In Finder choose <b>Go → Go to Folder…</b> and paste:<br><code>~/Library/Containers/com.microsoft.Excel/Data/Documents/wef</code><br>
         If it says the folder does not exist, go to <code>~/Library/Containers/com.microsoft.Excel/Data/Documents</code> instead and create a new folder there named <code>wef</code>.</li>
     <li>Move the downloaded <code>manifest.xml</code> into that <code>wef</code> folder.</li>
-    <li>Open Excel and your roster workbook. On the <b>Home</b> tab choose <b>Add-ins</b> (or <b>Insert → My Add-ins</b>) and pick <b>Roster optimiser</b>. From then on it has its own <b>Roster optimiser</b> button on the Home tab.</li>
+    <li>Open Excel and your roster workbook. On the <b>Home</b> tab choose <b>Add-ins</b> (or <b>Insert → My Add-ins</b>) and pick <b>Roster Allocator</b>. From then on it has its own <b>Roster Allocator</b> button on the Home tab.</li>
   </ol>
   <p class="small">If your Excel shows <b>Upload My Add-in</b> under Add-ins → My Add-ins, you can choose the manifest file there instead.</p>
 
   <h2>3. Use it</h2>
   <ol>
-    <li>Open the roster workbook and click <b>Roster optimiser</b> on the Home tab.</li>
+    <li>Open the roster workbook and click <b>Roster Allocator</b> on the Home tab.</li>
     <li>Press <b>Optimise</b>. It reads Bookings, Guides, Leave and Settings straight from the workbook.</li>
     <li>It writes each booking's guide into <b>Optimised guide(s)</b> on the Bookings sheet (the workbook's Roster follows it), and builds the <b>Optimised Roster</b> and <b>Phone view</b> sheets. Save the file to keep the result.</li>
   </ol>
@@ -59,10 +59,10 @@ button{min-height:48px;padding:0 24px;border-radius:10px;border:0;background:#f7
   const manifest = `<?xml version="1.0" encoding="UTF-8"?>
 <OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0" xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="TaskPaneApp">
   <Id>${GUID}</Id>
-  <Version>1.0.0.0</Version>
-  <ProviderName>Roster optimiser</ProviderName>
+  <Version>1.1.0.0</Version>
+  <ProviderName>Roster Allocator</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
-  <DisplayName DefaultValue="Roster optimiser"/>
+  <DisplayName DefaultValue="Roster Allocator"/>
   <Description DefaultValue="Allocates guest bookings to guides and vehicles and builds the driver roster."/>
   <IconUrl DefaultValue="${x(base)}icon-32.png"/>
   <HighResolutionIconUrl DefaultValue="${x(base)}icon-64.png"/>
@@ -135,13 +135,13 @@ button{min-height:48px;padding:0 24px;border-radius:10px;border:0;background:#f7
         <bt:Url id="GetStarted.LearnMoreUrl" DefaultValue="${x(base)}setup.html"/>
       </bt:Urls>
       <bt:ShortStrings>
-        <bt:String id="GetStarted.Title" DefaultValue="Roster optimiser is ready"/>
+        <bt:String id="GetStarted.Title" DefaultValue="Roster Allocator is ready"/>
         <bt:String id="Group.Label" DefaultValue="Roster"/>
-        <bt:String id="Button.Label" DefaultValue="Roster optimiser"/>
+        <bt:String id="Button.Label" DefaultValue="Roster Allocator"/>
       </bt:ShortStrings>
       <bt:LongStrings>
-        <bt:String id="GetStarted.Description" DefaultValue="Click Roster optimiser on the Home tab to allocate bookings to guides."/>
-        <bt:String id="Button.Tooltip" DefaultValue="Open the roster optimiser panel."/>
+        <bt:String id="GetStarted.Description" DefaultValue="Click Roster Allocator on the Home tab to allocate bookings to guides."/>
+        <bt:String id="Button.Tooltip" DefaultValue="Open the Roster Allocator panel."/>
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>

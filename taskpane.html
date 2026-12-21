@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roster optimiser</title>
+<title>Roster Allocator</title>
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <style>
 :root{--navy:#0b1433;--ink:#141821;--mute:#5b6275;--line:#d9dce6;--bg:#f4f5f9;--acc:#f7e463;--red:#e8452c;--ok:#2f9e6b;--blue:#3b4fd8}
@@ -70,7 +70,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
 </head>
 <body>
 <header>
-  <h1>Roster optimiser</h1>
+  <h1>Roster Allocator</h1>
   <div id="sub">Starting…</div>
 </header>
 
@@ -96,7 +96,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
 
 <section id="rulesSec">
   <h2>Allocation rules</h2>
-  <p class="muted" style="margin:0">Drag a rule (or use the arrows) to set its importance: top is most important. Every guest is allocated first; if they can't all fit, the bottom rule is broken first. Saved on the "Optimiser Rules" sheet.</p>
+  <p class="muted" style="margin:0">Drag a rule (or use the arrows) to set its importance: top is most important. Every guest is allocated first; if they can't all fit, the bottom rule is broken first. Saved in the workbook on the "Allocator Rules" sheet.</p>
   <div id="legacy" hidden></div>
   <ol class="tabs" id="tabs"></ol>
 </section>
@@ -107,14 +107,14 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   const E = window.RosterEngine;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const RULES_SHEET = 'Optimiser Rules', OLD_ROSTER_SHEET = 'Optimised Roster', PHONE_SHEET = 'Phone view';
+  const RULES_SHEET = 'Allocator Rules', OLD_RULES_SHEET = 'Optimiser Rules', OLD_ROSTER_SHEET = 'Optimised Roster', PHONE_SHEET = 'Phone view';
   let input = null, cfg = E.defaultConfig(), worker = null, timer = null, solving = false, R = null;
   const open = new Set();
 
   // ---------- reading the workbook ----------
   async function readWorkbook() {
     return Excel.run(async ctx => {
-      const names = ['Roster', 'Bookings', 'Guides', 'Leave', 'Settings', RULES_SHEET];
+      const names = ['Roster', 'Bookings', 'Guides', 'Leave', 'Settings', RULES_SHEET, OLD_RULES_SHEET];
       const sheets = names.map(n => ctx.workbook.worksheets.getItemOrNullObject(n));
       sheets.forEach(s => s.load('isNullObject'));
       await ctx.sync();
@@ -127,7 +127,8 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
       await ctx.sync();
       const grids = {};
       Object.keys(ranges).forEach(n => { const r = ranges[n]; if (!r.isNullObject) grids[n] = E.gridSheet(r.values, r.rowIndex, r.columnIndex); });
-      const ruleRows = ranges[RULES_SHEET] && !ranges[RULES_SHEET].isNullObject ? ranges[RULES_SHEET].values : null;
+      const rr = [RULES_SHEET, OLD_RULES_SHEET].map(n => ranges[n]).find(r => r && !r.isNullObject);
+      const ruleRows = rr ? rr.values : null;
       return { book: E.readBook(n => grids[n] || null), ruleRows };
     });
   }
@@ -188,7 +189,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
       $('clock').textContent = 'Writing to the workbook…';
       try {
         const mode = await writeResults(R);
-        $('clock').textContent = mode === 'old' ? 'Done. This workbook\'s Roster can\'t follow the optimiser, so the result is on the "Optimised Roster" sheet - switch to the latest Driver Roster Auto workbook to have one roster. Save the file to keep it.'
+        $('clock').textContent = mode === 'old' ? 'Done. This workbook\'s Roster can\'t follow the Roster Allocator, so the result is on the "Optimised Roster" sheet - switch to the latest Driver Roster Auto workbook to have one roster. Save the file to keep it.'
           : 'Done - the Roster sheet now shows the optimised roster. Save the file to keep it.';
       }
       catch (err) { $('clock').textContent = 'Could not write to the workbook: ' + (err.message || err); }
@@ -350,7 +351,7 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
     });
   }
 
-  // ---------- rule tabs (kept on the "Optimiser Rules" sheet) ----------
+  // ---------- rule tabs (kept on the "Allocator Rules" sheet) ----------
   let saveTimer = null;
   function save() {
     clearTimeout(saveTimer);
@@ -360,6 +361,8 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
           let ws = ctx.workbook.worksheets.getItemOrNullObject(RULES_SHEET); ws.load('isNullObject'); await ctx.sync();
           if (ws.isNullObject) ws = ctx.workbook.worksheets.add(RULES_SHEET);
           ws.getRange().clear('Contents');
+          const old = ctx.workbook.worksheets.getItemOrNullObject(OLD_RULES_SHEET); old.load('isNullObject'); await ctx.sync();
+          if (!old.isNullObject) old.delete();
           const rows = E.configToRows(cfg);
           ws.getRangeByIndexes(0, 0, rows.length, 5).values = rows;
           const head = ws.getRangeByIndexes(0, 0, 1, 5); head.format.font.bold = true; head.format.fill.color = '#0B1433'; head.format.font.color = '#FFFFFF';
@@ -462,6 +465,11 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   tabsEl.addEventListener('dragend', () => { dragId = null; tabsEl.querySelectorAll('.drag,.over').forEach(x => x.classList.remove('drag', 'over')); });
 
   $('run').addEventListener('click', optimise);
+
+  // panel options are remembered on this computer
+  const OPTS = 'roster-allocator-options';
+  try { const o = JSON.parse(localStorage.getItem(OPTS) || '{}'); if (o.limit) $('limit').value = o.limit; if (o.keep !== undefined) $('keep').checked = o.keep; if (o.phone !== undefined) $('wPhone').checked = o.phone; } catch (e) {}
+  ['limit', 'keep', 'wPhone'].forEach(id => $(id).addEventListener('change', () => { try { localStorage.setItem(OPTS, JSON.stringify({ limit: $('limit').value, keep: $('keep').checked, phone: $('wPhone').checked })); } catch (e) {} }));
 
   Office.onReady(info => {
     if (info.host !== Office.HostType.Excel) { $('sub').textContent = 'Open this add-in from Excel.'; return; }

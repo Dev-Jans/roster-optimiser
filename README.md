@@ -1,4 +1,4 @@
-# Roster optimiser for Excel
+# Roster Allocator for Excel
 
 An Excel add-in that allocates guest bookings to guides and vehicles and builds the driver roster.
 
@@ -9,7 +9,7 @@ Files: `taskpane.html` (the panel), `engine.js` (allocation rules and model), `w
 
 ## Allocation rules (in the add-in panel)
 
-Six rule tabs, ordered by importance (drag to reorder; top is most important). Every guest is allocated first; if they cannot all fit, the bottom rule is broken first. Settings are saved on the workbook's "Optimiser Rules" sheet.
+Six rule tabs, ordered by importance (drag to reorder; top is most important). Every guest is allocated first; if they cannot all fit, the bottom rule is broken first. Settings are saved on the workbook's "Allocator Rules" sheet.
 
 1. **Priority Rating** - every guide rated 1 (chosen first) to 4 (absolute last resort). Tauck groups ignore ratings.
 2. **Earth Lodge Ranger** - Bush Lodge guides allowed at Earth Lodge bookings; Earth Lodge work is shared evenly between them.

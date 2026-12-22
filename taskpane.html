@@ -35,6 +35,12 @@ section{padding:12px 14px;border-bottom:1px solid var(--line)}
 .iss li{background:#fff;border:1px solid var(--line);border-left:4px solid var(--mute);border-radius:6px;padding:6px 8px;font-size:13px}
 .iss li.hold{border-left-color:var(--red)}.iss li.warn{border-left-color:#f0a020}.iss li.info{border-left-color:#4fc1c6}.iss li.input{border-left-color:var(--blue)}
 .iss small{display:block;color:var(--mute)}
+details.issd>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:16px;font-weight:700;min-height:28px;user-select:none}
+details.issd>summary::-webkit-details-marker{display:none}
+details.issd>summary::before{content:'';width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s;margin:0 2px}
+details.issd[open]>summary::before{transform:rotate(45deg)}
+details.issd>summary small{font-weight:400;font-size:12px;color:var(--mute);margin-left:auto}
+details.issd[open]>summary{margin-bottom:8px}
 .tabs{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
 .tab{background:#fff;border:1px solid var(--line);border-radius:8px}
 .tab.off .th{opacity:.55}
@@ -114,8 +120,10 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
 </section>
 
 <section id="issuesBox" hidden>
-  <h2>Issues to look at</h2>
-  <ul class="iss" id="issues"></ul>
+  <details class="issd" id="issD" open>
+    <summary><span>Issues to look at <span id="issN"></span></span><small id="issSum"></small></summary>
+    <ul class="iss" id="issues"></ul>
+  </details>
 </section>
 
 <section id="rulesSec">
@@ -236,6 +244,9 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
       (s.locked ? ' ' + s.locked + ' vehicle-load' + (s.locked > 1 ? 's' : '') + ' already under way kept with their guide.' : '');
     const rank = { hold: 0, warn: 1, info: 2, input: 3 };
     const list = R.issues.slice().sort((a, b) => rank[a.level] - rank[b.level]);
+    const n = l => list.filter(i => i.level === l).length;
+    $('issN').textContent = '(' + list.length + ')';
+    $('issSum').textContent = [[n('hold'), 'on hold'], [n('warn'), 'to check'], [n('info') + n('input'), 'notes']].filter(x => x[0]).map(x => x[0] + ' ' + x[1]).join(' · ') || 'none';
     $('issues').innerHTML = list.length ? list.map(i => '<li class="' + i.level + '">' + esc(i.text) + (i.fix ? '<small>' + esc(i.fix) + '</small>' : '') + '</li>').join('') : '<li>Nothing to look at - every booking fits within the rules.</li>';
   }
 
@@ -653,6 +664,11 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
   });
 
   $('run').addEventListener('click', optimise);
+
+  // Issues list: open or closed is remembered on this computer
+  const ISSKEY = 'roster-allocator-issues-open';
+  try { if (localStorage.getItem(ISSKEY) === '0') $('issD').open = false; } catch (e) {}
+  $('issD').addEventListener('toggle', () => { try { localStorage.setItem(ISSKEY, $('issD').open ? '1' : '0'); } catch (e) {} });
 
   // panel options are remembered on this computer
   const OPTS = 'roster-allocator-options';

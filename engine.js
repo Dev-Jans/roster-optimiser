@@ -218,10 +218,10 @@
         const on = P.units.filter(u => u.veh === g.v && u.sc <= t && u.ec >= t);
         if (on.length) {
           const guests = on.map(u => (t === u.s ? '(--- ' : '') + u.label + (t === u.e ? ' ---)' : '')).join(' + ');
-          out.push({ date, drive, guide: g.guide, tracker: g.tracker, vehicle: g.vehicle, guests, pax: on.reduce((a, u) => a + u.pax, 0), lodge: on[0].lodge });
+          out.push({ date, drive, t, v: g.v, guide: g.guide, tracker: g.tracker, vehicle: g.vehicle, guests, pax: on.reduce((a, u) => a + u.pax, 0), lodge: on[0].lodge });
         } else if (P.status[g.v][t] === 4) {
           const id = P.adjId[g.v][t];
-          out.push({ date, drive, guide: g.guide, tracker: g.tracker, vehicle: g.vehicle, guests: 'Training / special: ' + (P.adjLabel[id] || ''), pax: '', lodge: 0, special: true });
+          out.push({ date, drive, t, v: g.v, guide: g.guide, tracker: g.tracker, vehicle: g.vehicle, guests: 'Training / special: ' + (P.adjLabel[id] || ''), pax: '', lodge: 0, special: true });
         }
       });
       P.units.filter(u => !u.veh && u.sc <= t && u.ec >= t).forEach(u => out.push({ date, drive, guide: 'ON HOLD', tracker: '', vehicle: '', guests: u.label, pax: u.pax, lodge: u.lodge }));

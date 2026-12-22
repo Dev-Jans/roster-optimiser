@@ -353,8 +353,30 @@ details summary{cursor:pointer;font-weight:700;font-size:16px;margin-bottom:6px}
     });
   }
 
+  // The tracker who actually goes out on each drive (a stand-in when the guide's own tracker can't),
+  // as the workbook's Engine sheet works it out once the new roster is in. Falls back to the usual tracker.
+  async function actualTrackers(rows) {
+    try {
+      await Excel.run(async ctx => {
+        const eng = ctx.workbook.worksheets.getItemOrNullObject('Engine'); eng.load('isNullObject'); await ctx.sync();
+        if (eng.isNullObject) return;
+        const hdr = eng.getRange('A1:DZ1'); hdr.load('values'); await ctx.sync();
+        const h = hdr.values[0].map(x => String(x).trim().toLowerCase());
+        const col = n => h.indexOf(n);
+        const cV = col('vehicle'), cS = col('start slot'), cE = col('end slot'), cT = col('tracker');
+        if ([cV, cS, cE, cT].some(c => c < 0)) return;
+        const lo = Math.min(cV, cS, cE, cT), hi = Math.max(cV, cS, cE, cT);
+        const body = eng.getRangeByIndexes(2, lo, 500, hi - lo + 1); body.load('values'); await ctx.sync();
+        const by = {};
+        body.values.forEach(r => { const v = +r[cV - lo], s = +r[cS - lo], e = +r[cE - lo], t = String(r[cT - lo] || '').trim();
+          if (v > 0 && t && !/^#/.test(t)) (by[v] = by[v] || []).push({ s, e, t }); });
+        rows.forEach(x => { if (!x.v || x.special) return; const m = (by[x.v] || []).find(o => o.s <= x.t && o.e >= x.t); if (m) x.tracker = m.t; });
+      });
+    } catch (e) { /* keep each guide's usual tracker */ }
+  }
   async function writePhoneSheet(R) {
     const rows = E.phoneRows(R);
+    await actualTrackers(rows);
     await Excel.run(async ctx => {
       const ws = await freshSheet(ctx, PHONE_SHEET, 2);
       const m = [['Date', 'Drive', 'Guide', 'Guests', 'Pax', 'Lodge', 'Vehicle', 'Tracker']].concat(rows.map(x =>
